@@ -35,11 +35,22 @@ function make() {
   })
   const approve = async id => send('coord', 'POST /missions/{missionId}/approve', { coordinator: true, missionId: id })
   const cancel = async id => send('coord', 'POST /missions/{missionId}/cancel', { coordinator: true, missionId: id })
-  const claim = (owner, taskId = 'pick-001') => send(owner, 'POST /pickups/{taskId}/claim', { taskId })
+  const offer = async (owner, taskId = 'pick-001') =>
+    (await send(owner, 'GET /pickups')).body.pickups.find(task => task.taskId === taskId)
+  const claims = new Map()
+  const claim = async (owner, taskId = 'pick-001') => {
+    const assignmentId = (await offer(owner, taskId)).assignmentId ?? 'unavailable'
+    const result = await send(owner, 'POST /pickups/{taskId}/claim', { taskId, body: { assignmentId } })
+    if (result.status === 200) claims.set(owner + taskId, { assignmentId, claimId: result.body.claimId })
+    return result
+  }
+  const identity = (owner, taskId) => claims.get(owner + taskId) ??
+    { assignmentId: 'unavailable', claimId: 'unknown' }
   const release = (owner, taskId = 'pick-001', reason = 'UNAVAILABLE') =>
-    send(owner, 'POST /pickups/{taskId}/release', { taskId, body: { reason } })
-  const collect = (owner, taskId = 'pick-001') => send(owner, 'POST /pickups/{taskId}/complete', { taskId })
-  return { db, run, send, create, approve, cancel, claim, release, collect }
+    send(owner, 'POST /pickups/{taskId}/release', { taskId, body: { ...identity(owner, taskId), reason } })
+  const collect = (owner, taskId = 'pick-001') =>
+    send(owner, 'POST /pickups/{taskId}/complete', { taskId, body: identity(owner, taskId) })
+  return { db, run, send, offer, create, approve, cancel, claim, release, collect }
 }
 
 test('cancel an approved unclaimed mission and reuse all stock without resetting records', async () => {
@@ -204,21 +215,110 @@ test('pickupRequest and missionRequest support release, complete, and cancel end
     return { ok: true, status: 200, async json() { return { ok: true } } }
   }
 
-  await pickupRequest('tok', 'pick-001', 'release', { reason: 'DELAYED' }, fakeFetch)
-  await pickupRequest('tok', 'pick-001', 'complete', undefined, fakeFetch)
+  const task = { taskId: 'pick-001', assignmentId: 'offer-a', claimId: 'claim-a', mine: true }
+  await pickupRequest('tok', task, 'release', 'DELAYED', fakeFetch)
+  await pickupRequest('tok', task, 'complete', undefined, fakeFetch)
   await missionRequest('tok', '/mission-1/cancel', undefined, undefined, fakeFetch)
   await assert.rejects(() => pickupRequest('tok', 'pick-001', 'unknown', undefined, fakeFetch), /Unknown pickup action/)
 
   assert.equal(calls[0].method, 'POST')
   assert.match(calls[0].url, /\/pickups\/pick-001\/release$/)
   assert.equal(calls[0].headers['content-type'], 'application/json')
-  assert.equal(calls[0].body, '{"reason":"DELAYED"}')
 
   assert.equal(calls[1].method, 'POST')
   assert.match(calls[1].url, /\/pickups\/pick-001\/complete$/)
-  assert.equal(calls[1].body, undefined)
+  const ids = { assignmentId: 'offer-a', claimId: 'claim-a' }
+  assert.deepEqual(JSON.parse(calls[0].body), { ...ids, reason: 'DELAYED' })
+  assert.deepEqual(JSON.parse(calls[1].body), ids)
+  await pickupRequest('tok', task, 'claim', undefined, fakeFetch)
+  assert.deepEqual(JSON.parse(calls[3].body), { assignmentId: 'offer-a' })
+  await assert.rejects(() => pickupRequest('tok', { taskId: 'pick-001' }, 'claim', undefined, fakeFetch), /Refresh/)
 
   assert.equal(calls[2].method, 'POST')
   assert.match(calls[2].url, /\/missions\/mission-1\/cancel$/)
   assert.equal(calls[2].body, undefined)
+})
+
+test('a prepared claim cannot follow the same bundle into another approved mission', async () => {
+  const f = make()
+  const first = (await f.create()).body
+  await f.approve(first.missionId)
+  const { assignmentId } = await f.offer('alice')
+  assert.ok(assignmentId)
+  assert.equal((await f.cancel(first.missionId)).status, 200)
+  const next = (await f.create()).body
+  await f.approve(next.missionId)
+  const before = await f.offer('alice')
+  assert.notEqual(before.assignmentId, assignmentId)
+  const stale = await f.send('alice', 'POST /pickups/{taskId}/claim', { body: { assignmentId } })
+  assert.equal(stale.status, 409)
+  assert.deepEqual(await f.offer('alice'), before)
+  assert.equal((await f.claim('bob')).status, 200)
+})
+
+test('old claim, release and collection cannot affect a later claim by the same owner', async () => {
+  const f = make()
+  await f.approve((await f.create()).body.missionId)
+  const first = await f.claim('alice')
+  const { assignmentId, claimId } = first.body
+  assert.ok(claimId)
+  const old = { assignmentId, claimId }
+  const retry = await f.claim('alice')
+  assert.equal(retry.body.replay, true)
+  assert.equal(retry.body.claimId, claimId)
+  assert.equal((await f.release('alice')).status, 200)
+  const claimAgain = () => f.send('alice', 'POST /pickups/{taskId}/claim', { body: { assignmentId } })
+  assert.equal((await claimAgain()).status, 409)
+  const second = await f.claim('alice')
+  assert.equal(second.body.replay, false)
+  assert.notEqual(second.body.claimId, claimId)
+  assert.notEqual(second.body.assignmentId, assignmentId)
+  assert.equal((await claimAgain()).status, 409)
+  const current = await f.offer('alice')
+  assert.equal(current.claimId, second.body.claimId)
+  const complete = body => f.send('alice', 'POST /pickups/{taskId}/complete', { body })
+  for (const body of [old, { ...old, assignmentId: current.assignmentId }, { ...old, claimId: current.claimId }]) {
+    const release = await f.send('alice', 'POST /pickups/{taskId}/release', { body: { ...body, reason: 'DELAYED' } })
+    assert.equal(release.status, 409)
+    assert.equal((await complete(body)).status, 409)
+  }
+  assert.deepEqual(await f.offer('alice'), current)
+  assert.equal((await f.collect('alice')).body.replay, false)
+  assert.equal((await complete(old)).status, 409)
+  assert.equal((await f.collect('alice')).body.replay, true)
+  assert.equal((await f.offer('alice')).state, 'PICKED_UP')
+})
+
+test('one winner per offer, claim identity stays private and never substitutes for ownership', async () => {
+  const f = make()
+  await f.approve((await f.create()).body.missionId)
+  const { assignmentId } = await f.offer('alice')
+  const users = ['alice', 'bob']
+  const results = await Promise.all(users.map(user =>
+    f.send(user, 'POST /pickups/{taskId}/claim', { body: { assignmentId } })))
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409])
+  const index = results.findIndex(r => r.status === 200)
+  const { claimId } = results[index].body
+  const other = users[1 - index]
+  assert.equal((await f.offer(users[index])).claimId, claimId)
+  assert.ok(!('claimId' in await f.offer(other)))
+  assert.ok(!('claimId' in results[1 - index].body))
+  const body = { assignmentId, claimId }
+  assert.equal((await f.send(other, 'POST /pickups/{taskId}/release', { body: { ...body, reason: 'OTHER' } })).status, 409)
+  assert.equal((await f.send(other, 'POST /pickups/{taskId}/complete', { body })).status, 409)
+  assert.equal((await f.offer(users[index])).claimId, claimId)
+})
+
+test('missing, blank or malformed generations never authorize a pickup action', async () => {
+  const f = make()
+  await f.approve((await f.create()).body.missionId)
+  for (const body of [undefined, {}, { assignmentId: '' }, { assignmentId: ' ' }, { assignmentId: 1 }]) {
+    assert.equal((await f.send('alice', 'POST /pickups/{taskId}/claim', { body })).status, 400)
+  }
+  const { assignmentId, claimId } = (await f.claim('alice')).body
+  for (const body of [{ assignmentId }, { claimId }, { assignmentId, claimId: ' ' }, { assignmentId: '', claimId }]) {
+    assert.equal((await f.send('alice', 'POST /pickups/{taskId}/release', { body: { ...body, reason: 'OTHER' } })).status, 400)
+    assert.equal((await f.send('alice', 'POST /pickups/{taskId}/complete', { body })).status, 400)
+  }
+  assert.equal((await f.offer('alice')).claimId, claimId)
 })

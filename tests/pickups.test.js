@@ -15,7 +15,8 @@ const claim = 'POST /pickups/{taskId}/claim'
 // Emulate Gateway's trusted event, not a browser-supplied identity field.
 function event(sub, routeKey = claim, taskId = 'pick-001') {
   const claims = { token_use: 'access', client_id: client, sub }
-  return { routeKey, pathParameters: { taskId }, requestContext: { authorizer: { jwt: { claims } } } }
+  const body = routeKey === claim ? JSON.stringify({ assignmentId: 'mission-test' }) : undefined
+  return { routeKey, body, pathParameters: { taskId }, requestContext: { authorizer: { jwt: { claims } } } }
 }
 
 function approvedItem(task) {
@@ -142,4 +143,49 @@ test('an approved phase alone cannot authorize a claim without a mission ID', as
   delete item.missionId
   const run = await fixture(t, [item])
   assert.equal((await run(event('alice'))).statusCode, 503)
+})
+
+test('legacy approved stock uses its exact mission once and rotates on release', async t => {
+  const run = await fixture(t)
+  const view = async () => JSON.parse((await run(event('alice', list))).body).pickups[0]
+  const post = (action, body) => run({
+    ...event('alice', 'POST /pickups/{taskId}/' + action), body: JSON.stringify(body),
+  })
+  const initial = await view()
+  assert.equal(initial.assignmentId, 'mission-test')
+  assert.equal((await post('claim', { assignmentId: 'different' })).statusCode, 409)
+  const first = JSON.parse((await run(event('alice'))).body)
+  assert.ok(first.claimId)
+  assert.equal((await post('release', {
+    assignmentId: initial.assignmentId, claimId: first.claimId, reason: 'OTHER',
+  })).statusCode, 200)
+  const fresh = await view()
+  assert.notEqual(fresh.assignmentId, initial.assignmentId)
+  assert.ok(!('claimId' in fresh))
+  assert.equal((await run(event('alice'))).statusCode, 409)
+  const { assignmentId } = fresh
+  const next = JSON.parse((await post('claim', { assignmentId })).body)
+  assert.notEqual(next.claimId, first.claimId)
+  assert.equal((await post('complete', { assignmentId, claimId: first.claimId })).statusCode, 409)
+  assert.equal((await post('complete', { assignmentId, claimId: next.claimId })).statusCode, 200)
+  assert.equal((await view()).state, 'PICKED_UP')
+})
+
+test('legacy claims with no claim generation remain owned and read-only', async t => {
+  const items = tasks.map(approvedItem)
+  items[0].state.S = 'CLAIMED'
+  items[0].owner = { S: 'alice' }
+  const run = await fixture(t, items)
+  const before = await run(event('alice', list))
+  const task = JSON.parse(before.body).pickups[0]
+  assert.equal(task.mine, true)
+  assert.ok(!('claimId' in task))
+  assert.equal((await run(event('alice'))).statusCode, 409)
+  for (const action of ['complete', 'release']) {
+    const body = { assignmentId: task.assignmentId, claimId: 'unknown' }
+    if (action === 'release') body.reason = 'OTHER'
+    const result = await run({ ...event('alice', 'POST /pickups/{taskId}/' + action), body: JSON.stringify(body) })
+    assert.equal(result.statusCode, 409)
+  }
+  assert.deepEqual(await run(event('alice', list)), before)
 })

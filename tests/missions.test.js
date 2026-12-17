@@ -23,6 +23,7 @@ const missionApprove = 'POST /missions/{missionId}/approve'
 // The coordinator group only ever arrives inside the signed token claims.
 function event(sub, routeKey, { taskId = 'pick-001', missionId, body, groups } = {}) {
   const claims = { token_use: 'access', client_id: client, sub }
+  if (routeKey === claim && !body) body = { assignmentId: 'unavailable' }
   if (groups) claims['cognito:groups'] = groups
   return {
     routeKey,
@@ -187,7 +188,7 @@ test('coordinator creates a draft mission and only approval releases its tasks',
   const after = JSON.parse((await run(asVolunteer(list))).body)
   assert.deepEqual(after.collectionPoints.map(point => point.available), [10, 0])
   assert.equal(after.pickups[0].missionState, 'APPROVED')
-  const claimed = await run(asVolunteer(claim))
+  const claimed = await run(asVolunteer(claim, { body: { assignmentId: after.pickups[0].assignmentId } }))
   assert.equal(claimed.statusCode, 200)
   assert.equal(JSON.parse(claimed.body).mine, true)
 })
@@ -257,19 +258,22 @@ test('volunteers claim an approved mission through the existing pickup route', a
   assert.equal((await run(asVolunteer(claim, { taskId: 'pick-003' }))).statusCode, 409)
   assert.equal((await run(asCoordinator(missionApprove, { missionId: mission.missionId }))).statusCode, 200)
 
-  const won = await run(asVolunteer(claim, { taskId: 'pick-003' }))
+  const { pickups } = JSON.parse((await run(asVolunteer(list))).body)
+  const assignmentId = pickups.find(p => p.taskId === 'pick-003').assignmentId
+  const offer = { taskId: 'pick-003', body: { assignmentId } }
+  const won = await run(asVolunteer(claim, offer))
   assert.equal(won.statusCode, 200)
   assert.equal(JSON.parse(won.body).state, 'CLAIMED')
   assert.equal(JSON.parse(won.body).mine, true)
   // Another volunteer is refused and the pickup view never exposes identities.
-  const lost = await run(event('bob', claim, { taskId: 'pick-003' }))
+  const lost = await run(event('bob', claim, offer))
   assert.equal(lost.statusCode, 409)
   const raw = await run(event('bob', list))
   assert.ok(!raw.body.includes('ananya'))
   const view = JSON.parse(raw.body)
   assert.equal(view.pickups.find(task => task.taskId === 'pick-003').mine, false)
   // The winner's retry stays idempotent.
-  const replay = await run(asVolunteer(claim, { taskId: 'pick-003' }))
+  const replay = await run(asVolunteer(claim, offer))
   assert.equal(replay.statusCode, 200)
   assert.equal(JSON.parse(replay.body).replay, true)
 })
@@ -280,8 +284,8 @@ test('existing claims and picked-up bundles are protected from missions', async 
   items[0].owner = { S: 'alice' }
   const { run, db } = await fixture(t, items, false)
   const retry = await run(asVolunteer(claim))
-  assert.equal(retry.statusCode, 200)
-  assert.equal(JSON.parse(retry.body).replay, true)
+  // No assignment or claim generation exists to prove a replay.
+  assert.equal(retry.statusCode, 409)
   assert.equal((await run(event('bob', claim))).statusCode, 409)
   const stored = await db.getItem({ TableName: bundlesTable, Key: { bundleId: items[0].bundleId } })
   assert.deepEqual(stored.Item, items[0])
@@ -343,9 +347,10 @@ test('mission progress reports claims, pickups and stock from the backend', asyn
   assert.equal(view.options.length, 3)
   assert.equal(view.options.find(option => option.taskId === 'pick-001').missionState, 'DRAFT')
   assert.equal((await run(asCoordinator(missionApprove, { missionId: mission.missionId }))).statusCode, 200)
-  await run(asVolunteer(claim))
+  const offered = JSON.parse((await run(asVolunteer(list))).body).pickups
+  assert.equal((await run(asVolunteer(claim, { body: { assignmentId: offered[0].assignmentId } }))).statusCode, 200)
 
-  // The pilot has no pickup-completion route, so simulate the handover.
+  // Simulate the second package in custody.
   const done = seedItem(tasks[1])
   done.state.S = 'PICKED_UP'
   done.owner = { S: 'alice' }
@@ -494,7 +499,7 @@ test('only approved routes expose destinations to a volunteer, without owner ide
   assert.equal((await run(asCoordinator(missionApprove, { missionId: draft.missionId }))).statusCode, 200)
   const offered = volunteerTasks(await read('alice')).available
   assert.deepEqual(offered.map(p => p.destination), ['Maple Shelter', 'Maple Shelter'])
-  assert.equal((await run(asVolunteer(claim, { taskId: offered[0].taskId }))).statusCode, 200)
+  assert.equal((await run(asVolunteer(claim, { taskId: offered[0].taskId, body: { assignmentId: offered[0].assignmentId } }))).statusCode, 200)
   const personal = volunteerTasks(await read('alice'))
   assert.equal(personal.available.length, 1)
   assert.equal(personal.mine[0].destination, 'Maple Shelter')

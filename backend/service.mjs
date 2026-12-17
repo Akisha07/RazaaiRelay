@@ -38,6 +38,30 @@ function jsonBody(event) {
   }
 }
 
+// Each offer can win once. Legacy offers are scoped by (taskId, missionId)
+// until first claimed. A release always creates a fresh offer, even in-place.
+function assignmentOf(item) {
+  return item.assignmentId === undefined ? item.missionId?.S : item.assignmentId.S
+}
+
+function validId(id) {
+  return typeof id === 'string' && id.length > 0 && id.length <= 256 && id.trim() === id
+}
+
+function pickupBody(event, action) {
+  const parsed = jsonBody(event)
+  if (parsed.error) return parsed
+  const fields = ['assignmentId']
+  if (action !== 'claim') fields.push('claimId')
+  if (action === 'release') fields.push('reason')
+  const body = parsed.value
+  if (Object.keys(body).some(key => !fields.includes(key)) ||
+      !validId(body.assignmentId) || (action !== 'claim' && !validId(body.claimId))) {
+    return { error: 'Invalid pickup identity. Refresh to review the current assignment.' }
+  }
+  return parsed
+}
+
 // The catalog is the authoritative physical inventory: one task per indivisible
 // bundle. Extra mission attributes are only valid in the shapes the mission
 // workflow writes together, so torn or foreign records fail closed.
@@ -48,6 +72,8 @@ function checkItem(task, item) {
   if (item?.taskId?.S !== task.taskId || item.bundleId?.S !== task.bundleId ||
       item.pointId?.S !== task.pointId || item.blankets?.N !== String(task.blankets) ||
       !BUNDLE_STATES.includes(state) ||
+      (item.assignmentId && (!mission || !validId(item.assignmentId.S))) ||
+      (item.claimId && (!validId(item.claimId.S) || state === 'AVAILABLE' || !item.owner?.S)) ||
       (state === 'AVAILABLE' && item.owner) || (state === 'CLAIMED' && !item.owner?.S) ||
       ((item.missionId || item.missionState) && (!mission || !MISSION_PHASES.includes(phase))) ||
       (phase === 'DRAFT' && state !== 'AVAILABLE')) {
@@ -245,6 +271,9 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           return {
             ...task,
             state, destination, mine,
+            ...(state === 'AVAILABLE' && item.missionState?.S === 'APPROVED' || mine && item.missionId
+              ? { assignmentId: assignmentOf(item) } : {}),
+            ...(mine && item.claimId ? { claimId: item.claimId.S } : {}),
             recoveryReason: (state === 'AVAILABLE' && item.missionState?.S === 'APPROVED') || mine
               ? item.recoveryReason?.S ?? null : null,
             missionState: item.missionState?.S ?? null,
@@ -259,27 +288,34 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       }
 
       if (event.routeKey === 'POST /pickups/{taskId}/claim') {
-        if (event.body) return reply(400, { message: 'Send an empty claim. Identity comes from sign-in.' })
         const task = tasks.find(t => t.taskId === event.pathParameters?.taskId)
         if (!task) return reply(404, { message: 'Unknown pickup task.' })
 
-        // Approval writes the phase and mission assignment atomically with the
-        // mission. Require both on the same item at the instant of claim.
-        const claimed = replay => reply(200, { ...task, state: 'CLAIMED', mine: true, replay })
+        const parsed = pickupBody(event, 'claim')
+        if (parsed.error) return reply(400, { message: parsed.error })
+        const { assignmentId } = parsed.value
+        const claimed = (claimId, replay) => reply(200, {
+          ...task, state: 'CLAIMED', mine: true, assignmentId, claimId, replay,
+        })
+        const claimId = randomUUID()
         try {
           await db.updateItem({
             ...key(task),
-            UpdateExpression: 'SET #state = :claimed, #owner = :volunteer',
-            ConditionExpression: '#state = :available AND attribute_not_exists(#owner) AND taskId = :task AND pointId = :point AND blankets = :count AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero',
-            ExpressionAttributeNames: { '#state': 'state', '#owner': 'owner', '#phase': 'missionState', '#mission': 'missionId' },
+            UpdateExpression: 'SET #state = :claimed, #owner = :volunteer, #assignment = :assignment, #claim = :claim',
+            ConditionExpression: '#state = :available AND attribute_not_exists(#owner) AND taskId = :task AND pointId = :point AND blankets = :count AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero AND attribute_not_exists(#claim) AND (#assignment = :assignment OR (attribute_not_exists(#assignment) AND #mission = :assignment))',
+            ExpressionAttributeNames: {
+              '#state': 'state', '#owner': 'owner', '#phase': 'missionState', '#mission': 'missionId',
+              '#assignment': 'assignmentId', '#claim': 'claimId',
+            },
             ExpressionAttributeValues: {
+              ':assignment': { S: assignmentId }, ':claim': { S: claimId },
               ':available': { S: 'AVAILABLE' }, ':claimed': { S: 'CLAIMED' },
               ':volunteer': { S: subject }, ':task': { S: task.taskId },
               ':point': { S: task.pointId }, ':count': { N: String(task.blankets) },
               ':approved': { S: 'APPROVED' }, ':string': { S: 'S' }, ':zero': { N: '0' },
             },
           })
-          return claimed(false)
+          return claimed(claimId, false)
         } catch (error) {
           if (error.name !== 'ConditionalCheckFailedException') throw error
           const item = await read(task)
@@ -291,9 +327,11 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           if (state === 'AVAILABLE' && !item.missionId) {
             return reply(409, { message: 'This inventory is not assigned to an approved mission.' })
           }
-          // Older pilot claims lack mission fields. Replay ownership without writing.
-          if (state !== 'CLAIMED') throw error
-          if (item.owner.S === subject) return claimed(true)
+          if (item.missionState?.S !== 'APPROVED' || assignmentOf(item) !== assignmentId ||
+              state !== 'CLAIMED' || !item.claimId) {
+            return reply(409, { message: 'This pickup changed. Refresh and review the current assignment.' })
+          }
+          if (item.owner.S === subject) return claimed(item.claimId.S, true)
           return reply(409, { message: 'Another volunteer already claimed this bundle.' })
         }
       }
@@ -303,27 +341,29 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       if (event.routeKey === 'POST /pickups/{taskId}/release') {
         const task = tasks.find(t => t.taskId === event.pathParameters?.taskId)
         if (!task) return reply(404, { message: 'Unknown pickup task.' })
-        const parsed = jsonBody(event)
+        const parsed = pickupBody(event, 'release')
         if (parsed.error) return reply(400, { message: parsed.error })
-        const reason = parsed.value.reason
+        const { assignmentId, claimId, reason } = parsed.value
         if (!['UNAVAILABLE', 'DELAYED', 'OTHER'].includes(reason)) {
           return reply(400, { message: 'Select a reason for releasing this pickup.' })
         }
         try {
           await db.updateItem({
             ...key(task),
-            UpdateExpression: 'SET #state = :available, #recovery = :reason, #recoveryAt = :now REMOVE #owner',
-            ConditionExpression: '#state = :claimed AND #owner = :subject AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero AND taskId = :task AND pointId = :point AND blankets = :count',
+            UpdateExpression: 'SET #state = :available, #recovery = :reason, #recoveryAt = :now, #assignment = :next REMOVE #owner, #claim',
+            ConditionExpression: '#state = :claimed AND #owner = :subject AND #assignment = :assignment AND #claim = :claim AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero AND taskId = :task AND pointId = :point AND blankets = :count',
             ExpressionAttributeNames: {
               '#state': 'state', '#owner': 'owner', '#phase': 'missionState',
+              '#assignment': 'assignmentId', '#claim': 'claimId',
               '#mission': 'missionId', '#recovery': 'recoveryReason', '#recoveryAt': 'recoveryAt',
             },
             ExpressionAttributeValues: {
               ':claimed': { S: 'CLAIMED' }, ':available': { S: 'AVAILABLE' },
               ':subject': { S: subject }, ':approved': { S: 'APPROVED' },
+              ':assignment': { S: assignmentId }, ':claim': { S: claimId },
               ':string': { S: 'S' }, ':zero': { N: '0' },
               ':task': { S: task.taskId }, ':point': { S: task.pointId }, ':count': { N: String(task.blankets) },
-              ':reason': { S: reason }, ':now': { S: new Date().toISOString() },
+              ':next': { S: randomUUID() }, ':reason': { S: reason }, ':now': { S: new Date().toISOString() },
             },
           })
           return reply(200, { ...task, state: 'AVAILABLE', released: true })
@@ -339,21 +379,25 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       // alone may confirm physical collection; once collected it cannot be
       // released or reassigned through the volunteer interface.
       if (event.routeKey === 'POST /pickups/{taskId}/complete') {
-        if (event.body) return reply(400, { message: 'Send an empty collection confirmation.' })
+        const parsed = pickupBody(event, 'complete')
+        if (parsed.error) return reply(400, { message: parsed.error })
+        const { assignmentId, claimId } = parsed.value
         const task = tasks.find(t => t.taskId === event.pathParameters?.taskId)
         if (!task) return reply(404, { message: 'Unknown pickup task.' })
         try {
           await db.updateItem({
             ...key(task),
             UpdateExpression: 'SET #state = :picked, #pickedAt = :now',
-            ConditionExpression: '#state = :claimed AND #owner = :subject AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero AND taskId = :task AND pointId = :point AND blankets = :count',
+            ConditionExpression: '#state = :claimed AND #owner = :subject AND #assignment = :assignment AND #claim = :claim AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero AND taskId = :task AND pointId = :point AND blankets = :count',
             ExpressionAttributeNames: {
               '#state': 'state', '#owner': 'owner', '#phase': 'missionState',
+              '#assignment': 'assignmentId', '#claim': 'claimId',
               '#mission': 'missionId', '#pickedAt': 'pickedUpAt',
             },
             ExpressionAttributeValues: {
               ':claimed': { S: 'CLAIMED' }, ':picked': { S: 'PICKED_UP' },
               ':subject': { S: subject }, ':approved': { S: 'APPROVED' },
+              ':assignment': { S: assignmentId }, ':claim': { S: claimId },
               ':string': { S: 'S' }, ':zero': { N: '0' },
               ':task': { S: task.taskId }, ':point': { S: task.pointId }, ':count': { N: String(task.blankets) },
               ':now': { S: new Date().toISOString() },
@@ -365,6 +409,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           const item = await read(task)
           const state = checkItem(task, item)
           if (state === 'PICKED_UP' && item.owner?.S === subject &&
+              item.assignmentId?.S === assignmentId && item.claimId?.S === claimId &&
               item.missionState?.S === 'APPROVED' && item.missionId?.S) {
             return reply(200, { ...task, state: 'PICKED_UP', mine: true, replay: true })
           }
@@ -462,12 +507,13 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
                 Update: {
                   TableName: table,
                   Key: { bundleId: { S: row.task.bundleId } },
-                  UpdateExpression: 'SET #mission = :mission, #phase = :draft',
+                  UpdateExpression: 'SET #mission = :mission, #phase = :draft, #assignment = :assignment',
                   ConditionExpression: '#state = :available AND attribute_not_exists(#owner) AND attribute_not_exists(#mission) AND taskId = :task AND pointId = :point AND blankets = :count',
                   ExpressionAttributeNames: {
-                    '#state': 'state', '#owner': 'owner', '#mission': 'missionId', '#phase': 'missionState',
+                    '#state': 'state', '#owner': 'owner', '#mission': 'missionId', '#phase': 'missionState', '#assignment': 'assignmentId',
                   },
                   ExpressionAttributeValues: {
+                    ':assignment': { S: randomUUID() },
                     ':available': { S: 'AVAILABLE' }, ':mission': { S: missionId }, ':draft': { S: 'DRAFT' },
                     ':task': { S: row.task.taskId }, ':point': { S: row.task.pointId },
                     ':count': { N: String(row.task.blankets) },
@@ -525,11 +571,11 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
               ...rows.map(row => ({
                 Update: {
                   TableName: table, Key: { bundleId: { S: row.task.bundleId } },
-                  UpdateExpression: 'REMOVE #mission, #phase, #recovery, #recoveryAt',
+                  UpdateExpression: 'REMOVE #mission, #phase, #assignment, #recovery, #recoveryAt',
                   ConditionExpression: '#state = :available AND attribute_not_exists(#owner) AND #mission = :mission AND #phase = :phase',
                   ExpressionAttributeNames: {
                     '#state': 'state', '#owner': 'owner', '#mission': 'missionId',
-                    '#phase': 'missionState', '#recovery': 'recoveryReason', '#recoveryAt': 'recoveryAt',
+                    '#phase': 'missionState', '#assignment': 'assignmentId', '#recovery': 'recoveryReason', '#recoveryAt': 'recoveryAt',
                   },
                   ExpressionAttributeValues: {
                     ':available': { S: 'AVAILABLE' }, ':mission': { S: missionId },

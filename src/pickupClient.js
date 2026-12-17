@@ -56,11 +56,23 @@ export function finishLogin() {
   return exchangePromise ??= exchange()
 }
 
-export async function pickupRequest(token, taskId, action = 'claim', body, fetchImpl = globalThis.fetch) {
-  if (taskId && !['claim', 'release', 'complete'].includes(action)) throw new Error('Unknown pickup action.')
-  const path = taskId ? '/' + encodeURIComponent(taskId) + '/' + action : ''
+// Send only the identities from the reviewed row. Never look up a newer offer
+// to retry an action that was prepared against an older one.
+export async function pickupRequest(token, task, action = 'claim', reason, fetchImpl = globalThis.fetch) {
+  if (!['claim', 'release', 'complete'].includes(action)) throw new Error('Unknown pickup action.')
+  let body
+  if (task) {
+    const { taskId, assignmentId, claimId } = task
+    if (!taskId || !assignmentId || (action !== 'claim' && !claimId)) {
+      throw new Error('Refresh to review the current assignment.')
+    }
+    body = { assignmentId }
+    if (action !== 'claim') body.claimId = claimId
+    if (action === 'release') body.reason = reason
+  }
+  const path = task ? '/' + encodeURIComponent(task.taskId) + '/' + action : ''
   const response = await fetchImpl((api || '') + '/pickups' + path, {
-    method: taskId ? 'POST' : 'GET',
+    method: task ? 'POST' : 'GET',
     headers: { Authorization: 'Bearer ' + token, ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
     redirect: 'error',

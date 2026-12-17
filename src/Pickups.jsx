@@ -10,18 +10,18 @@ export function Pickups({ session }) {
   const [reporting, setReporting] = useState(null)
   const [reason, setReason] = useState('UNAVAILABLE')
   function release(task) {
-    refresh(() => pickupRequest(session.token, task.taskId, 'release', { reason }),
+    refresh(() => pickupRequest(session.token, task, 'release', reason),
       'Pickup released safely. It is available for another volunteer; the coordinator has been notified in their dashboard.')
     setReporting(null)
   }
   function complete(task) {
     if (!window.confirm('Confirm that you physically collected this package? This does NOT confirm delivery to a beneficiary.')) return
-    refresh(() => pickupRequest(session.token, task.taskId, 'complete'),
+    refresh(() => pickupRequest(session.token, task, 'complete'),
       'Collection confirmed. Your coordinator can see that the package was collected.')
   }
   function pickup(task) {
     const point = data.collectionPoints.find(item => item.id === task.pointId)
-    return <article className="mission" key={task.taskId}>
+    return <article className="mission" key={task.claimId || task.assignmentId + ':' + task.taskId}>
       <div className="row"><h3>{task.blankets} blankets</h3>
         {task.mine && <span className="pill">{task.state === 'PICKED_UP' ? 'Collected' : 'Claimed by you'}</span>}
       </div>
@@ -30,14 +30,16 @@ export function Pickups({ session }) {
         <div><small>Deliver to</small><b>{task.destination || 'Confirm destination with your coordinator'}</b></div>
       </div>
       {task.recoveryReason && !task.mine && <p className="pickup-recovered">Replacement pickup · A previous volunteer could not complete this task.</p>}
-      {!task.mine && task.destination && <button disabled={busy || stale}
-        onClick={() => refresh(() => pickupRequest(session.token, task.taskId),
+      {!task.mine && task.destination && task.assignmentId && <button disabled={busy || stale}
+        onClick={() => refresh(() => pickupRequest(session.token, task),
           'Pickup claimed. You’ll find the collection details under My pickups.')}>Claim pickup</button>}
-      {task.mine && task.state === 'CLAIMED' && <>
+      {task.mine && task.state === 'CLAIMED' && (!task.claimId || !task.assignmentId) &&
+        <p className="pickup-guidance">This earlier claim is protected. Contact your coordinator before proceeding.</p>}
+      {task.mine && task.state === 'CLAIMED' && task.claimId && task.assignmentId && <>
         <p className="pickup-guidance">Once you've physically collected the package, confirm collection. If you cannot go, release it so another volunteer can help.</p>
         <button disabled={busy || stale} onClick={() => complete(task)}>Confirm collected from this point</button>
-        {reporting !== task.taskId ?
-          <button className="secondary pickup-release" disabled={busy || stale} onClick={() => { setReason('UNAVAILABLE'); setReporting(task.taskId) }}>I can't complete this pickup</button> :
+        {reporting !== task.claimId ?
+          <button className="secondary pickup-release" disabled={busy || stale} onClick={() => { setReason('UNAVAILABLE'); setReporting(task.claimId) }}>I can't complete this pickup</button> :
           <div className="recovery-form">
             <label>Why do you need to release this pickup?
               <select value={reason} onChange={event => setReason(event.target.value)}>

@@ -23,8 +23,8 @@ Pickup claims never edit shelter demand, plans or field assessments.
 
 | Authenticated HTTP route | Behavior |
 | --- | --- |
-| GET /pickups | Returns collectionPoints with claimable blanket counts and pickups with taskId, bundleId, pointId, blankets, state, missionState, destination and mine. Only unclaimed approved assignments count as available. Unassigned inventory and draft reservations remain in the response but are hidden in the volunteer view. |
-| POST /pickups/{taskId}/claim | Empty body. Returns 200 with replay false for the winner or true for that same user's retry. Unassigned inventory, a draft reservation, a different owner or PICKED_UP returns 409. |
+| GET /pickups | Returns collectionPoints with claimable blanket counts and pickups with taskId, bundleId, pointId, blankets, state, missionState, destination and mine. Open approved offers and personal assignments include assignmentId. Only the owner receives claimId when present. Only unclaimed approved assignments count as available. Unassigned inventory and draft reservations remain in the response but are hidden in the volunteer view. |
+| POST /pickups/{taskId}/claim | Send JSON `{assignmentId}`. Returns the winning claimId with replay false, or the same claimId with replay true for that owner retrying the same offer. Unassigned inventory, a draft reservation, a different owner or PICKED_UP returns 409. |
 
 ### Coordinator role
 
@@ -88,8 +88,12 @@ lifetime and expires in 15 minutes. Sign in again after expiry or reload.
 
 A new claim requires AVAILABLE, no owner, a nonempty string missionId and
 missionState APPROVED on the bundle. Approval stores that phase atomically with
-the mission. Existing pilot claims without mission fields remain owned. Their
-owner can replay the claim without writing. No migration or reset is required.
+the mission. Each reservation gets a new assignmentId. For an approved legacy
+bundle with no assignmentId attribute, the reviewed taskId and missionId identify
+the original offer. The first claim stores that missionId as assignmentId and
+issues a fresh claimId. Release removes claimId and rotates assignmentId even if
+the mission stays the same. Existing claims without claimId remain protected and
+read-only pending coordinator review. No migration or reset is required.
 Conditional transaction cancellations return 409. Unknown, mixed, throttling,
 permission and validation failures return 503. A single conditional claim update
 checks task, point and count too. A failed condition triggers a strongly consistent
@@ -102,8 +106,13 @@ mission record and every bundle, so two missions can never commit the same bundl
 and a failed condition changes nothing. Reads are strongly consistent per item,
 not a multi-item snapshot. Refresh after races.
 Missing or inconsistent stock fails closed with 503. Unknown tasks return 404 and
-nonempty claim bodies return 400. After a timeout, retry the same task with the same
-account. Never infer failure from a lost response.
+missing or invalid identifiers return 400. After a timeout refresh the list.
+Never attach new IDs to an old request. Stale actions and repeated releases
+return 409 without changing inventory.
+
+For rollout, pause pickup actions, update Lambda first, let old invocations drain,
+then publish the matching frontend and reload open tabs. Old clients cannot
+supply the required identifiers. Avoid overlapping old and new writers.
 
 
 ### Recovery operations added in this upgrade
@@ -111,8 +120,8 @@ account. Never infer failure from a lost response.
 | Authenticated HTTP route | Behavior |
 | --- | --- |
 | POST /missions/{missionId}/cancel | Coordinator only; atomically releases all still-unclaimed bundles from a draft or approved mission, and marks its mission record CANCELLED. Refuses to cancel if any selected stock was claimed or collected. |
-| POST /pickups/{taskId}/release | Owner only; JSON `{ "reason": "UNAVAILABLE" | "DELAYED" | "OTHER" }`; returns an uncollected approved-mission pickup for reassignment. |
-| POST /pickups/{taskId}/complete | Owner only, empty request; confirms collection at the source. Idempotent for the current owner; final beneficiary delivery is not verified. |
+| POST /pickups/{taskId}/release | Owner only. Send `{assignmentId, claimId, reason}` with UNAVAILABLE, DELAYED or OTHER. Returns an uncollected approved-mission pickup for reassignment. |
+| POST /pickups/{taskId}/complete | Owner only. Send `{assignmentId, claimId}` to confirm collection at the source. Idempotent for that exact claim only; final beneficiary delivery is not verified. |
 
 The coordinator sees a recovery alert when a released package needs a replacement volunteer.
 These endpoints require CloudFormation route and scoped invoke-permission additions.

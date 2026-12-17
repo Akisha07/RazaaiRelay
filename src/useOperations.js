@@ -23,7 +23,7 @@ export function useOperations({ role, token, data: initial, onExpired }) {
           if ([401, 403].includes(error.status)) throw error
           notice = error.status === 409
             ? coordinator ? 'Supplies or mission status changed. Review the latest inventory and progress.'
-              : 'This pickup is no longer available. Check your pickups below.'
+              : 'This pickup changed. Review the refreshed list before taking another action.'
             : 'We couldn’t confirm the change. Check the list before trying again.'
         }
       }

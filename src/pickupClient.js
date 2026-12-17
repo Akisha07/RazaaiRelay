@@ -1,0 +1,72 @@
+const api = import.meta.env.VITE_PICKUP_API
+const login = import.meta.env.VITE_PICKUP_LOGIN
+const client = import.meta.env.VITE_PICKUP_CLIENT
+const redirect = 'http://localhost:5173/'
+const key = 'razaai-pickup-pkce'
+export const configured = /^https:\/\/[a-z0-9]+\.execute-api\.ap-southeast-2\.amazonaws\.com$/.test(api)
+  && /^https:\/\/[a-z0-9-]+\.auth\.ap-southeast-2\.amazoncognito\.com$/.test(login)
+  && /^[a-z0-9]{10,}$/.test(client || '')
+  && window.location.origin + '/' === redirect
+
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+}
+
+export async function signIn() {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
+  const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+  sessionStorage.setItem(key, JSON.stringify({ state, verifier }))
+  const params = new URLSearchParams({
+    response_type: 'code', scope: 'openid', client_id: client, redirect_uri: redirect,
+    state, code_challenge: base64url(new Uint8Array(digest)), code_challenge_method: 'S256',
+  })
+  window.location.assign(login + '/oauth2/authorize?' + params)
+}
+
+export function signOut() {
+  window.location.assign(login + '/logout?' + new URLSearchParams({ client_id: client, logout_uri: redirect }))
+}
+
+async function exchange() {
+  const params = new URLSearchParams(window.location.search)
+  if (!params.has('code') && !params.has('error')) return null
+  window.history.replaceState(null, '', '/')
+  const saved = JSON.parse(sessionStorage.getItem(key) || 'null')
+  sessionStorage.removeItem(key)
+  if (!saved?.state || saved.state !== params.get('state') || !params.get('code')) {
+    throw new Error('Sign-in could not be verified. Please try again.')
+  }
+  const response = await fetch(login + '/oauth2/token', {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code', code: params.get('code'), client_id: client,
+      redirect_uri: redirect, code_verifier: saved.verifier,
+    }),
+  })
+  const body = await response.json()
+  if (!response.ok || !body.access_token) throw new Error('Sign-in expired. Please sign in again.')
+  return body.access_token
+}
+
+// React StrictMode may mount twice. Redeem each authorization code only once.
+let exchangePromise
+export function finishLogin() {
+  return exchangePromise ??= exchange()
+}
+
+export async function pickupRequest(token, taskId) {
+  const path = taskId ? '/' + encodeURIComponent(taskId) + '/claim' : ''
+  const response = await fetch(api + '/pickups' + path, {
+    method: taskId ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + token },
+    redirect: 'error',
+  })
+  const data = await response.json()
+  if (!response.ok) {
+    const error = new Error(data.message || 'Pickup service unavailable.')
+    error.status = response.status
+    throw error
+  }
+  return data
+}

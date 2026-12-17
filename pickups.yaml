@@ -1,0 +1,170 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: RazaaiRelay private volunteer pickup pilot
+Rules:
+  SydneyOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', ap-southeast-2]
+        AssertDescription: Deploy only in Sydney.
+Resources:
+  Bundles:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub
+        - razaai-pickups-${Suffix}
+        - Suffix: !Select [2, !Split ['/', !Ref 'AWS::StackId']]
+      BillingMode: PAY_PER_REQUEST
+      OnDemandThroughput: { MaxReadRequestUnits: 20, MaxWriteRequestUnits: 5 }
+      AttributeDefinitions:
+        - { AttributeName: bundleId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: bundleId, KeyType: HASH }
+  Pool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true }
+      DeletionProtection: INACTIVE
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 14
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          TemporaryPasswordValidityDays: 1
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - { Name: admin_only, Priority: 1 }
+  Login:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub
+        - razaai-${Suffix}
+        - Suffix: !Select [2, !Split ['/', !Ref 'AWS::StackId']]
+      UserPoolId: !Ref Pool
+  Client:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Pool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid]
+      SupportedIdentityProviders: [COGNITO]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      CallbackURLs: ['http://localhost:5173/']
+      LogoutURLs: ['http://localhost:5173/']
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 1
+      TokenValidityUnits: { AccessToken: minutes, IdToken: minutes, RefreshToken: days }
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: PickupItems
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+                Resource: !GetAtt Bundles.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+  Handler:
+    Type: AWS::Lambda::Function
+    Properties:
+      Code: backend/
+      Handler: index.handler
+      Runtime: nodejs24.x
+      Timeout: 8
+      MemorySize: 192
+      Role: !GetAtt ExecutionRole.Arn
+      LoggingConfig: { LogGroup: !Ref Logs }
+      Environment:
+        Variables:
+          TABLE: !Ref Bundles
+          CLIENT_ID: !Ref Client
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: RazaaiRelay-pickups
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins: ['http://localhost:5173']
+        AllowMethods: [GET, POST]
+        AllowHeaders: [authorization]
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Api
+      StageName: '$default'
+      AutoDeploy: true
+      DefaultRouteSettings: { ThrottlingBurstLimit: 6, ThrottlingRateLimit: 3 }
+  Auth:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref Api
+      Name: Volunteers
+      AuthorizerType: JWT
+      IdentitySource: ['$request.header.Authorization']
+      JwtConfiguration:
+        Audience: [!Ref Client]
+        Issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${Pool}
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt Handler.Arn
+      PayloadFormatVersion: '2.0'
+      TimeoutInMillis: 10000
+  ListRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /pickups
+      Target: !Sub integrations/${Integration}
+      AuthorizationType: JWT
+      AuthorizationScopes: [openid]
+      AuthorizerId: !Ref Auth
+  ClaimRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: 'POST /pickups/{taskId}/claim'
+      Target: !Sub integrations/${Integration}
+      AuthorizationType: JWT
+      AuthorizationScopes: [openid]
+      AuthorizerId: !Ref Auth
+  InvokeList:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Handler
+      Principal: apigateway.amazonaws.com
+      Action: lambda:InvokeFunction
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/$default/GET/pickups
+  InvokeClaim:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Handler
+      Principal: apigateway.amazonaws.com
+      Action: lambda:InvokeFunction
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/$default/POST/pickups/*/claim
+Outputs:
+  TableName: { Value: !Ref Bundles }
+  UserPoolId: { Value: !Ref Pool }
+  ApiUrl: { Value: !GetAtt Api.ApiEndpoint }
+  ClientId: { Value: !Ref Client }
+  LoginUrl: { Value: !Sub 'https://${Login}.auth.${AWS::Region}.amazoncognito.com' }

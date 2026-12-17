@@ -1,4 +1,10 @@
-# React + Vite
+# RazaaiRelay
+
+See the [AWS pickup pilot guide](AWS-PICKUPS.md) for the architecture, local tests,
+approval-gated deployment, two-volunteer verification and cleanup instructions.
+The dashboard works without AWS configuration.
+
+## React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 

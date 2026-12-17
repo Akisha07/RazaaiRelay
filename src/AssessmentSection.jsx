@@ -1,23 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { assess, exposures, freshnessHours, validateObservation } from './assessment'
 import { WEATHER_LINKS_BY_SITE_ID, getDistributionLocation } from './locations'
-import { sites } from './plan'
 import { formatIstTimestamp } from './weather'
 import { Icon } from './Art'
 import './AssessmentSection.css'
-
-const sampleObservationsBySiteId = {
-  'railway-station-area': { children: 6, older: 8, exposure: 'Outdoors', verified: true, hours: 2 },
-  'hospital-area': { children: 4, older: 10, exposure: 'Indoors', verified: true, hours: 26 },
-  'construction-camp': { children: 7, older: 2, exposure: 'Partially sheltered', verified: false, hours: 3 },
-}
-
-function initialReports(now) {
-  return sites.map(({ id, name, need }) => {
-    const { hours, ...fields } = sampleObservationsBySiteId[id]
-    return { locationId: id, location: name, unmet: need, observedAt: now - hours * 3600000, ...fields }
-  })
-}
 
 function formatDemoCoordinates(demoLocation) {
   if (!demoLocation) return null
@@ -137,19 +123,7 @@ function ObservationEditor({ report, onSave }) {
   </>
 }
 
-export function AssessmentSection({ forecasts, weatherStatus = 'ready' }) {
-  const [now, setNow] = useState(Date.now)
-  const [reports, setReports] = useState(() => initialReports(now))
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60000)
-    return () => clearInterval(timer)
-  }, [])
-
-  function save(updated, time) {
-    setNow(time)
-    setReports(previous => previous.map(item => item.locationId === updated.locationId ? updated : item))
-  }
-
+export function AssessmentSection({ reports, now, save, forecasts, weatherStatus = 'ready' }) {
   return <section className="card assessment" aria-labelledby="assessment-title">
     <div className="heading">
       <h2 id="assessment-title">Cold-response assessment</h2>

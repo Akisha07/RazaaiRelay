@@ -118,3 +118,17 @@ dialog p {margin:18px 0;color:var(--muted)}
   .weather-status,.weather-error {margin:14px}
   .weather-note {margin:0 14px 16px}
 }
+
+.comparison {overflow-x:auto}
+.comparison table {min-width:760px}
+.comparison :is(th,td) {padding:12px 14px}
+.comparison small {margin-top:4px}
+.comparison .confirm {color:#924900;font-weight:600}
+.guard button {flex-shrink:0}
+.pickups .row {flex-wrap:wrap}
+.pickups article {border-top:1px solid var(--line);padding:12px 24px}
+.pickups article .row {padding:7px 0}
+.pickups p {font-size:14px;color:var(--muted);margin-top:5px}
+.pickups p[role=status]:not(:empty) {margin:0 24px 18px}
+.pickups button:disabled {opacity:.6;cursor:wait}
+@media(max-width:900px) {.guard {flex-wrap:wrap}}

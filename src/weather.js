@@ -1,11 +1,9 @@
+import { WEATHER_LOCATIONS } from './locations.js'
+
 export const OPEN_METEO_ENDPOINT = 'https://api.open-meteo.com/v1/forecast'
 export const IST_TIME_ZONE = 'Asia/Kolkata'
 
-export const WEATHER_LOCATIONS = [
-  { id: 'delhi', name: 'Delhi', latitude: 28.6139, longitude: 77.2090 },
-  { id: 'jaipur', name: 'Jaipur', latitude: 26.9124, longitude: 75.7873 },
-  { id: 'lucknow', name: 'Lucknow', latitude: 26.8467, longitude: 80.9462 },
-]
+export { WEATHER_LOCATIONS }
 
 const istPartsFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: IST_TIME_ZONE,
@@ -251,7 +249,11 @@ export function parseWeatherResponse(payload, { locations = WEATHER_LOCATIONS, n
 
   const validNow = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date()
   const istParts = getIstDateParts(validNow)
-  const parsedLocations = locations.map((loc, index) => parseLocationEntry(entries[index], loc, istParts))
+  const parsedLocations = locations.map((loc, index) => ({
+    ...parseLocationEntry(entries[index], loc, istParts),
+    source: 'Open-Meteo',
+    retrievedAt: validNow,
+  }))
 
   if (parsedLocations.every((item) => !item.available)) {
     throw new Error('Weather data is unavailable: no valid forecast readings were returned.')

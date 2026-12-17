@@ -83,7 +83,7 @@ export function WeatherSection({ weather, onRefresh }) {
             <span className="pill weather-source-pill">Source: Open-Meteo</span>
           </div>
           <p className="weather-subtitle">
-            Actual forecasts retrieved for Delhi, Jaipur, and Lucknow (IST). Fictional field-demand and blanket allocation figures above are kept separate.
+            Actual Open-Meteo forecasts for illustrative demo locations (Delhi, Jaipur, and Lucknow, IST) — not verified locations of actual relief operations. Fictional field-demand and allocation figures above remain separate.
           </p>
         </div>
         <button

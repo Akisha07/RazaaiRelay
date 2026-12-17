@@ -149,7 +149,10 @@ function App() {
       </section>
       <p className="note"><Icon name="lock" size={16}/>Picked-up blankets are included in allocations and locked to their location.</p>
 
-      <AssessmentSection forecasts={weather.status === 'ready' ? weather.data.locations : []} />
+      <AssessmentSection
+        forecasts={weather.status === 'ready' ? weather.data.locations : []}
+        weatherStatus={weather.status}
+      />
       <WeatherSection weather={weather} onRefresh={handleRefreshWeather} />
     </main>
     <dialog ref={dialog} aria-labelledby="update">

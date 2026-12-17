@@ -1,9 +1,18 @@
+import { DISTRIBUTION_LOCATIONS } from './locations.js'
+
+const initialSitePlanData = {
+  'railway-station-area': { need: 50, picked: 10 },
+  'hospital-area': { need: 40, picked: 0 },
+  'construction-camp': { need: 40, picked: 0 },
+}
+
 export const inventory = 100
-export const sites = [
-  { name: 'Railway Station Area', icon: 'train', need: 50, picked: 10 },
-  { name: 'Hospital Area', icon: 'hospital', need: 40, picked: 0 },
-  { name: 'Construction Camp', icon: 'hat', need: 40, picked: 0 },
-]
+export const sites = DISTRIBUTION_LOCATIONS.map(({ id, name, icon }) => ({
+  id,
+  name,
+  icon,
+  ...initialSitePlanData[id],
+}))
 export const initialPlan = [40, 30, 30]
 export const total = values => values.reduce((sum, n) => sum + n, 0)
 

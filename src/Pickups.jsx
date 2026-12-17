@@ -1,79 +1,77 @@
-import { useEffect, useState } from 'react'
-import { configured, finishLogin, pickupRequest, signIn, signOut } from './pickupClient'
+import { useState } from 'react'
+import { Icon } from './Art'
+import { pickupRequest } from './pickupClient'
+import { volunteerTasks } from './operations'
+import { useOperations } from './useOperations'
 
-export function Pickups() {
-  const [token, setToken] = useState(null)
-  const [data, setData] = useState(null)
-  const [status, setStatus] = useState('')
-  const [busy, setBusy] = useState(configured)
-
-  useEffect(() => {
-    if (!configured) return
-    let active = true
-    finishLogin().then(async access => {
-      if (!active || !access) return
-      setToken(access)
-      const result = await pickupRequest(access)
-      if (active) setData(result)
-    }).catch(() => {
-      if (active) setStatus('Could not load pickups. Check sign-in and service configuration.')
-    }).finally(() => {
-      if (active) setBusy(false)
-    })
-    return () => { active = false }
-  }, [])
-
-  async function refresh(taskId) {
-    setBusy(true)
-    let message = ''
-    try {
-      if (taskId) {
-        try {
-          const claim = await pickupRequest(token, taskId)
-          message = claim.bundleId + (claim.replay ? ' was already yours.' : ' claimed.')
-        } catch (error) {
-          if (error.status !== 409) throw error
-          message = error.message
-        }
-      }
-      setData(await pickupRequest(token))
-      setStatus(message)
-    } catch (error) {
-      setData(null)
-      if ([401, 403].includes(error.status)) {
-        setToken(null)
-        setStatus('Sign in again to check your claims.')
-      } else {
-        setStatus(message + ' Current inventory unconfirmed. Refresh before retrying.')
-      }
-    } finally {
-      setBusy(false)
-    }
+export function Pickups({ session }) {
+  const { data, refresh, busy, stale, message } = useOperations(session)
+  const { available, mine } = volunteerTasks(data.pickups)
+  const [reporting, setReporting] = useState(null)
+  const [reason, setReason] = useState('UNAVAILABLE')
+  function release(task) {
+    refresh(() => pickupRequest(session.token, task.taskId, 'release', { reason }),
+      'Pickup released safely. It is available for another volunteer; the coordinator has been notified in their dashboard.')
+    setReporting(null)
+  }
+  function complete(task) {
+    if (!window.confirm('Confirm that you physically collected this package? This does NOT confirm delivery to a beneficiary.')) return
+    refresh(() => pickupRequest(session.token, task.taskId, 'complete'),
+      'Collection confirmed. Your coordinator can see that the package was collected.')
+  }
+  function pickup(task) {
+    const point = data.collectionPoints.find(item => item.id === task.pointId)
+    return <article className="mission" key={task.taskId}>
+      <div className="row"><h3>{task.blankets} blankets</h3>
+        {task.mine && <span className="pill">{task.state === 'PICKED_UP' ? 'Collected' : 'Claimed by you'}</span>}
+      </div>
+      <div className="route">
+        <div><small>Collect from</small><b>{point.name}</b></div>
+        <div><small>Deliver to</small><b>{task.destination || 'Confirm destination with your coordinator'}</b></div>
+      </div>
+      {task.recoveryReason && !task.mine && <p className="pickup-recovered">Replacement pickup · A previous volunteer could not complete this task.</p>}
+      {!task.mine && task.destination && <button disabled={busy || stale}
+        onClick={() => refresh(() => pickupRequest(session.token, task.taskId),
+          'Pickup claimed. You’ll find the collection details under My pickups.')}>Claim pickup</button>}
+      {task.mine && task.state === 'CLAIMED' && <>
+        <p className="pickup-guidance">Once you've physically collected the package, confirm collection. If you cannot go, release it so another volunteer can help.</p>
+        <button disabled={busy || stale} onClick={() => complete(task)}>Confirm collected from this point</button>
+        {reporting !== task.taskId ?
+          <button className="secondary pickup-release" disabled={busy || stale} onClick={() => { setReason('UNAVAILABLE'); setReporting(task.taskId) }}>I can't complete this pickup</button> :
+          <div className="recovery-form">
+            <label>Why do you need to release this pickup?
+              <select value={reason} onChange={event => setReason(event.target.value)}>
+                <option value="UNAVAILABLE">I'm no longer available</option>
+                <option value="DELAYED">I can't collect it on time</option>
+                <option value="OTHER">Another problem</option>
+              </select>
+            </label>
+            <p>The package will remain with this mission. Another volunteer will be able to claim it.</p>
+            <div className="row"><button className="secondary" onClick={() => setReporting(null)}>Keep pickup</button>
+            <button disabled={busy || stale} onClick={() => release(task)}>Release for reassignment</button></div>
+          </div>}
+      </>}
+      {task.mine && task.state === 'PICKED_UP' && <p className="pickup-guidance">Collected from the collection point. Delivery to the destination has not been verified.</p>}
+    </article>
   }
 
-  return <section className="card pickups">
-    <div className="row heading">
-      <div><h2>Volunteer pickups</h2>
-        <p>Separate collection stock. Claims leave the local distribution plan unchanged.</p>
-      </div>
-      {configured && (token ? <div className="actions">
-        <button disabled={busy} onClick={() => refresh()}>Refresh</button>
-        <button className="secondary" disabled={busy} onClick={signOut}>Sign out</button>
-      </div> : <button disabled={busy} onClick={() => signIn().catch(() => setStatus('Allow session storage to sign in.'))}>Volunteer sign-in</button>)}
+  return <div className="operations">
+    <div className="row section-title">
+      <h2>Collection assignments</h2>
+      <button className="secondary" disabled={busy} onClick={() => refresh()}>
+        <Icon name="refresh" size={15}/>{busy ? 'Updating…' : 'Refresh'}
+      </button>
     </div>
-    <p role="status">{!configured ? 'AWS connection inactive. Configure the pilot at localhost:5173.' :
-      busy ? 'Contacting pickup service...' : status || (!token && 'Invite-only pilot. Sign in in a separate tab to keep unsaved local edits.')}</p>
-    {data?.collectionPoints.map(point => <article key={point.id}>
-      <div className="row"><b>{point.name}</b><span className="pill">{point.available} blankets claimable</span></div>
-      {data.pickups.filter(task => task.pointId === point.id).map(task =>
-        <div className="row" key={task.taskId}>
-          <span>{task.taskId} / {task.bundleId} &middot; {task.blankets} blankets</span>
-          {task.state === 'AVAILABLE'
-            ? (task.missionState === 'APPROVED'
-              ? <button disabled={busy} onClick={() => refresh(task.taskId)}>Claim bundle</button>
-              : <b>{task.missionState === 'DRAFT' ? 'Pending mission approval' : 'Unassigned inventory'}</b>)
-            : <b>{task.state === 'PICKED_UP' ? 'Picked up' : task.mine ? 'Claimed by you' : 'Claimed'}</b>}
-        </div>)}
-    </article>)}
-  </section>
+    {message && <p role="status" className={'notice' + (stale ? ' warning' : '')}>{message}</p>}
+    <div className="work-columns">
+      <section className="card panel">
+        <div className="row"><h2>Available pickups</h2><span className="pill">{available.length}</span></div>
+        {available.length ? available.map(pickup) : <p>No approved pickups are available. Refresh to check for new assignments.</p>}
+      </section>
+      <section className="card panel">
+        <div className="row"><h2>My pickups</h2><span className="pill">{mine.length}</span></div>
+        {mine.length ? mine.map(pickup) : <p>Your claimed pickups will appear here.</p>}
+      </section>
+    </div>
+  </div>
 }

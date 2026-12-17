@@ -7,7 +7,7 @@ by hand after inspecting every IAM and table change.
 ## Design and limits
 
 The Sydney stack in pickups.yaml creates a regional API Gateway HTTP API, JWT
-authorizer, five routes, Lambda proxy integration, Node.js 24 Lambda, execution
+authorizer, eight routes, Lambda proxy integration, Node.js 24 Lambda, execution
 role, scoped invoke permissions, seven-day log group, two on-demand DynamoDB
 tables and an invite-only Cognito pool with a `coordinators` group, domain and
 public OAuth client. No public SPA hosting is created.
@@ -23,7 +23,7 @@ Pickup claims never edit shelter demand, plans or field assessments.
 
 | Authenticated HTTP route | Behavior |
 | --- | --- |
-| GET /pickups | Returns collectionPoints with claimable blanket counts and pickups with taskId, bundleId, pointId, blankets, state, missionState and mine. Only unclaimed approved assignments count as available. Unassigned inventory and draft reservations remain visible. |
+| GET /pickups | Returns collectionPoints with claimable blanket counts and pickups with taskId, bundleId, pointId, blankets, state, missionState, destination and mine. Only unclaimed approved assignments count as available. Unassigned inventory and draft reservations remain in the response but are hidden in the volunteer view. |
 | POST /pickups/{taskId}/claim | Empty body. Returns 200 with replay false for the winner or true for that same user's retry. Unassigned inventory, a draft reservation, a different owner or PICKED_UP returns 409. |
 
 ### Coordinator role
@@ -36,12 +36,27 @@ never from a request body. The frontend holds no AWS credentials or privileged
 tokens. Sign in again after changing group membership, because the group is
 fixed when the access token is issued.
 
+The app opens Operations after a successful GET /missions. Only a 403 followed
+by a successful GET /pickups opens the volunteer workspace. The pickup reader
+looks up each relevant approved mission once per request and shares its destination
+only on open or personally owned pickups. Earlier claims without a mission have
+no destination. Update Lambda before using the new UI so these destinations
+are available. No table or permission changes are needed on a mission-enabled stack.
+
+### Supply review
+
+Find available supplies refreshes the inventory and compares subsets of the
+three free, indivisible packages. The smallest total meeting the request wins.
+Ties prefer fewer pickups, then ascending task IDs for repeatability. This is
+a packing convention, not a relief priority rule. Nothing is reserved until
+the coordinator creates a draft. If stock changes, review a fresh suggestion.
+
 ### Mission data model
 
 | Table | Key | Contents |
 | --- | --- | --- |
 | razaai-pickups-*(Bundles) | bundleId | Physical bundle: taskId, pointId, blankets, state (AVAILABLE, CLAIMED, PICKED_UP), optional owner, plus missionId and missionState (DRAFT, APPROVED) once committed. |
-| razaai-missions-*(Missions) | missionId | Mission: destination, requirement, state (DRAFT, APPROVED), the task list (taskId, bundleId, pointId, blankets), createdBy/at and approvedBy/at. |
+| razaai-missions-*(Missions) | missionId | Mission: destination, requirement, state (DRAFT, APPROVED, CANCELLED), the task list (taskId, bundleId, pointId, blankets), createdBy/at and approvedBy/at. |
 
 A bundle carrying missionState DRAFT is reserved for a pending mission: it is
 not claimable and cannot be committed elsewhere. missionState only ever moves
@@ -55,10 +70,11 @@ its transaction stays within one transaction's write budget.
 | POST /missions | Coordinator only. Body {destination, requirement, taskIds}. Validates the destination, a positive whole-number requirement, distinct known tasks, every bundle still AVAILABLE and uncommitted, and that the selected tasks cover the requirement. One transaction then writes the DRAFT mission and reserves every bundle. 201 created, 400 malformed or under-covered, 409 when stock moved. |
 | POST /missions/{missionId}/approve | Coordinator only. Empty body. Re-reads every bundle, then one transaction moves the mission DRAFT to APPROVED and each bundle's missionState DRAFT to APPROVED. Re-approving is an idempotent 200 replay; approval never runs backwards and no revocation route exists. 404 unknown mission, 409 when a bundle no longer matches. |
 
-Mission states are DRAFT then APPROVED, with no edit, cancel or revoke route.
-Approved commitments therefore cannot be silently revoked, and a draft that is
-never approved keeps its reservation until an operator edits the table — a
-known limitation of this slice.
+Mission states are DRAFT, APPROVED, and CANCELLED. A coordinator can cancel an
+unclaimed draft or approved mission using one conditional transaction, freeing
+its bundles; any claimed or physically collected bundle blocks the whole cancellation.
+The cancellation is retained as a historical mission record, with no current
+commitment. Other mission edits and deliveries to beneficiaries are not supported.
 
 All routes require a Bearer access token from this client with openid scope. API Gateway
 checks issuer, audience/client ID, signature, time and scope. Lambda also checks
@@ -78,8 +94,9 @@ Conditional transaction cancellations return 409. Unknown, mixed, throttling,
 permission and validation failures return 503. A single conditional claim update
 checks task, point and count too. A failed condition triggers a strongly consistent
 read for replay/conflict classification. No read-before-write lock or separate stock
-counter is required. Different tasks can be claimed by the same volunteer. No release,
-handover or pickup-completion route exists. PICKED_UP is protected if already present.
+counter is required. Different tasks can be claimed by the same volunteer. The original claim route stays conditional. Volunteer release returns only that
+volunteer's uncollected claimed bundle to an approved mission's available list.
+Collection confirmation changes CLAIMED to PICKED_UP; this is not proof of delivery.
 Mission creation and approval each run as one DynamoDB transaction across the
 mission record and every bundle, so two missions can never commit the same bundle
 and a failed condition changes nothing. Reads are strongly consistent per item,
@@ -87,6 +104,19 @@ not a multi-item snapshot. Refresh after races.
 Missing or inconsistent stock fails closed with 503. Unknown tasks return 404 and
 nonempty claim bodies return 400. After a timeout, retry the same task with the same
 account. Never infer failure from a lost response.
+
+
+### Recovery operations added in this upgrade
+
+| Authenticated HTTP route | Behavior |
+| --- | --- |
+| POST /missions/{missionId}/cancel | Coordinator only; atomically releases all still-unclaimed bundles from a draft or approved mission, and marks its mission record CANCELLED. Refuses to cancel if any selected stock was claimed or collected. |
+| POST /pickups/{taskId}/release | Owner only; JSON `{ "reason": "UNAVAILABLE" | "DELAYED" | "OTHER" }`; returns an uncollected approved-mission pickup for reassignment. |
+| POST /pickups/{taskId}/complete | Owner only, empty request; confirms collection at the source. Idempotent for the current owner; final beneficiary delivery is not verified. |
+
+The coordinator sees a recovery alert when a released package needs a replacement volunteer.
+These endpoints require CloudFormation route and scoped invoke-permission additions.
+See `RECOVERY-UPGRADE.md` for tests, upgrade and demo instructions.
 
 ## Local verification without AWS
 

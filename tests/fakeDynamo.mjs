@@ -125,15 +125,19 @@ function checkCondition(request, item) {
     request.ExpressionAttributeNames, request.ExpressionAttributeValues)
 }
 
-// Supports the SET-only updates the handlers write: "SET a = :v, #b = :w".
+// Supports SET and REMOVE used by the production handlers.
 function applyUpdate(item, request) {
-  const match = /^SET\s+([\s\S]+)$/.exec(request.UpdateExpression ?? '')
-  if (!match) throw new Error('Unsupported update expression: ' + request.UpdateExpression)
-  for (const assignment of match[1].split(',')) {
+  const expression = request.UpdateExpression ?? ''
+  const match = /^(?:SET\s+([\s\S]+?))?(?:\s*REMOVE\s+([\s\S]+))?$/.exec(expression)
+  if (!match || (!match[1] && !match[2])) throw new Error('Unsupported update expression: ' + expression)
+  if (match[1]) for (const assignment of match[1].split(',')) {
     const [left, right] = assignment.split('=').map(part => part.trim())
     const value = request.ExpressionAttributeValues?.[right]
     if (!value) throw new Error('Unknown expression attribute value ' + right)
     item[resolveName(left, request.ExpressionAttributeNames)] = clone(value)
+  }
+  if (match[2]) for (const attribute of match[2].split(',')) {
+    delete item[resolveName(attribute.trim(), request.ExpressionAttributeNames)]
   }
 }
 

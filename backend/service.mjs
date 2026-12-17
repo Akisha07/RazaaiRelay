@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { points, tasks } from './catalog.mjs'
 
 const BUNDLE_STATES = ['AVAILABLE', 'CLAIMED', 'PICKED_UP']
-const MISSION_STATES = ['DRAFT', 'APPROVED']
+const MISSION_STATES = ['DRAFT', 'APPROVED', 'CANCELLED']
+const MISSION_PHASES = ['DRAFT', 'APPROVED']
 
 function reply(statusCode, data) {
   return {
@@ -48,11 +49,36 @@ function checkItem(task, item) {
       item.pointId?.S !== task.pointId || item.blankets?.N !== String(task.blankets) ||
       !BUNDLE_STATES.includes(state) ||
       (state === 'AVAILABLE' && item.owner) || (state === 'CLAIMED' && !item.owner?.S) ||
-      ((item.missionId || item.missionState) && (!mission || !MISSION_STATES.includes(phase))) ||
+      ((item.missionId || item.missionState) && (!mission || !MISSION_PHASES.includes(phase))) ||
       (phase === 'DRAFT' && state !== 'AVAILABLE')) {
     throw new Error('Missing or inconsistent inventory')
   }
   return state
+}
+
+// API Gateway HTTP API v2 serializes JWT array claims as bracketed strings
+// such as "[coordinators]" or "[coordinators other]", while other callers
+// may pass a native array, JSON array string, or comma-separated string.
+function parseGroups(rawGroups) {
+  if (Array.isArray(rawGroups)) {
+    return rawGroups.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean)
+  }
+  if (typeof rawGroups !== 'string') return []
+  const trimmed = rawGroups.trim()
+  if (!trimmed) return []
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed)
+      if (Array.isArray(parsed)) {
+        return parsed.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean)
+      }
+    } catch {
+      // Fall through to bracketed space/comma-delimited parsing.
+    }
+    if (!trimmed.endsWith(']')) return []
+    return trimmed.slice(1, -1).split(/[\s,]+/).map(item => item.trim()).filter(Boolean)
+  }
+  return trimmed.split(/[\s,]+/).map(item => item.trim()).filter(Boolean)
 }
 
 export function createHandler(db, table, clientId, missionsTable = null, coordinatorGroup = null) {
@@ -92,12 +118,13 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       throw new Error('Inconsistent mission record')
     }
     const byBundle = new Map(rows.map(row => [row.task.bundleId, row]))
-    const view = missionTaskList(missionItem).map(task => {
+    const view = state === 'CANCELLED' ? [] : missionTaskList(missionItem).map(task => {
       const row = byBundle.get(task.bundleId)
       if (!row) throw new Error('Inconsistent mission record')
       return {
         taskId: task.taskId, bundleId: task.bundleId, pointId: task.pointId,
         blankets: task.blankets, state: row.state, owner: row.item.owner?.S ?? null,
+        recoveryReason: row.item.recoveryReason?.S ?? null, recoveryAt: row.item.recoveryAt?.S ?? null,
       }
     })
     return {
@@ -109,6 +136,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       createdAt: missionItem.createdAt?.S ?? null,
       approvedBy: missionItem.approvedBy?.S ?? null,
       approvedAt: missionItem.approvedAt?.S ?? null,
+      cancelledAt: missionItem.cancelledAt?.S ?? null,
       tasks: view,
       progress: {
         total: view.length,
@@ -188,9 +216,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
 
     // Coordinator role comes from the signed cognito:groups claim. Frontend
     // changes cannot forge it, and a volunteer token never carries it.
-    const rawGroups = claims['cognito:groups']
-    const groups = Array.isArray(rawGroups) ? rawGroups
-      : typeof rawGroups === 'string' ? rawGroups.split(',') : []
+    const groups = parseGroups(claims['cognito:groups'])
     const coordinator = Boolean(coordinatorGroup && groups.includes(coordinatorGroup))
     function requireCoordinator() {
       if (!missionsTable || !coordinatorGroup) {
@@ -202,13 +228,26 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
 
     try {
       if (event.routeKey === 'GET /pickups') {
+        const destinations = new Map()
         const pickups = await Promise.all(tasks.map(async task => {
           const item = await read(task)
+          const state = checkItem(task, item)
+          const mine = item.owner?.S === subject
+          let destination = null
+          if (missionsTable && item.missionState?.S === 'APPROVED' && (state === 'AVAILABLE' || mine)) {
+            const id = item.missionId.S
+            if (!destinations.has(id)) destinations.set(id, readMission(id))
+            const mission = await destinations.get(id)
+            if (mission?.state?.S !== 'APPROVED' || !missionTaskList(mission).includes(task) ||
+                !mission.destination?.S?.trim()) throw new Error('Inconsistent pickup destination')
+            destination = mission.destination.S
+          }
           return {
             ...task,
-            state: checkItem(task, item),
+            state, destination, mine,
+            recoveryReason: (state === 'AVAILABLE' && item.missionState?.S === 'APPROVED') || mine
+              ? item.recoveryReason?.S ?? null : null,
             missionState: item.missionState?.S ?? null,
-            mine: item.owner?.S === subject,
           }
         }))
         const collectionPoints = points.map(point => ({
@@ -256,6 +295,80 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           if (state !== 'CLAIMED') throw error
           if (item.owner.S === subject) return claimed(true)
           return reply(409, { message: 'Another volunteer already claimed this bundle.' })
+        }
+      }
+
+      // A volunteer can relinquish only their own not-yet-collected pickup. The
+      // mission remains approved, so a replacement volunteer can claim it.
+      if (event.routeKey === 'POST /pickups/{taskId}/release') {
+        const task = tasks.find(t => t.taskId === event.pathParameters?.taskId)
+        if (!task) return reply(404, { message: 'Unknown pickup task.' })
+        const parsed = jsonBody(event)
+        if (parsed.error) return reply(400, { message: parsed.error })
+        const reason = parsed.value.reason
+        if (!['UNAVAILABLE', 'DELAYED', 'OTHER'].includes(reason)) {
+          return reply(400, { message: 'Select a reason for releasing this pickup.' })
+        }
+        try {
+          await db.updateItem({
+            ...key(task),
+            UpdateExpression: 'SET #state = :available, #recovery = :reason, #recoveryAt = :now REMOVE #owner',
+            ConditionExpression: '#state = :claimed AND #owner = :subject AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero AND taskId = :task AND pointId = :point AND blankets = :count',
+            ExpressionAttributeNames: {
+              '#state': 'state', '#owner': 'owner', '#phase': 'missionState',
+              '#mission': 'missionId', '#recovery': 'recoveryReason', '#recoveryAt': 'recoveryAt',
+            },
+            ExpressionAttributeValues: {
+              ':claimed': { S: 'CLAIMED' }, ':available': { S: 'AVAILABLE' },
+              ':subject': { S: subject }, ':approved': { S: 'APPROVED' },
+              ':string': { S: 'S' }, ':zero': { N: '0' },
+              ':task': { S: task.taskId }, ':point': { S: task.pointId }, ':count': { N: String(task.blankets) },
+              ':reason': { S: reason }, ':now': { S: new Date().toISOString() },
+            },
+          })
+          return reply(200, { ...task, state: 'AVAILABLE', released: true })
+        } catch (error) {
+          if (!conditionalConflict(error)) throw error
+          const item = await read(task)
+          checkItem(task, item)
+          return reply(409, { message: 'Pickup has changed or is not yours to release. Refresh before retrying.' })
+        }
+      }
+
+      // Collection is NOT delivery to a beneficiary. The authenticated owner
+      // alone may confirm physical collection; once collected it cannot be
+      // released or reassigned through the volunteer interface.
+      if (event.routeKey === 'POST /pickups/{taskId}/complete') {
+        if (event.body) return reply(400, { message: 'Send an empty collection confirmation.' })
+        const task = tasks.find(t => t.taskId === event.pathParameters?.taskId)
+        if (!task) return reply(404, { message: 'Unknown pickup task.' })
+        try {
+          await db.updateItem({
+            ...key(task),
+            UpdateExpression: 'SET #state = :picked, #pickedAt = :now',
+            ConditionExpression: '#state = :claimed AND #owner = :subject AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero AND taskId = :task AND pointId = :point AND blankets = :count',
+            ExpressionAttributeNames: {
+              '#state': 'state', '#owner': 'owner', '#phase': 'missionState',
+              '#mission': 'missionId', '#pickedAt': 'pickedUpAt',
+            },
+            ExpressionAttributeValues: {
+              ':claimed': { S: 'CLAIMED' }, ':picked': { S: 'PICKED_UP' },
+              ':subject': { S: subject }, ':approved': { S: 'APPROVED' },
+              ':string': { S: 'S' }, ':zero': { N: '0' },
+              ':task': { S: task.taskId }, ':point': { S: task.pointId }, ':count': { N: String(task.blankets) },
+              ':now': { S: new Date().toISOString() },
+            },
+          })
+          return reply(200, { ...task, state: 'PICKED_UP', mine: true, replay: false })
+        } catch (error) {
+          if (!conditionalConflict(error)) throw error
+          const item = await read(task)
+          const state = checkItem(task, item)
+          if (state === 'PICKED_UP' && item.owner?.S === subject &&
+              item.missionState?.S === 'APPROVED' && item.missionId?.S) {
+            return reply(200, { ...task, state: 'PICKED_UP', mine: true, replay: true })
+          }
+          return reply(409, { message: 'Pickup cannot be confirmed. It may belong to another volunteer or already be released.' })
         }
       }
 
@@ -372,6 +485,67 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         return reply(201, missionView(missionItem, rows))
       }
 
+      // Cancel a draft or an approved mission only while NONE of its bundles
+      // has been claimed or collected. A single transaction releases every
+      // commitment. Claimed/picked-up physical stock remains protected.
+      if (event.routeKey === 'POST /missions/{missionId}/cancel') {
+        const denied = requireCoordinator()
+        if (denied) return denied
+        if (event.body) return reply(400, { message: 'Send an empty cancellation request.' })
+        const missionId = event.pathParameters?.missionId
+        if (typeof missionId !== 'string' || !missionId) return reply(404, { message: 'Unknown mission.' })
+        const missionItem = await readMission(missionId)
+        if (!missionItem) return reply(404, { message: 'Unknown mission.' })
+        const phase = missionItem.state?.S
+        if (phase === 'CANCELLED') return reply(200, { cancelled: true, replay: true, missionId })
+        if (!['DRAFT', 'APPROVED'].includes(phase)) throw new Error('Inconsistent mission record')
+        const rows = await Promise.all(missionTaskList(missionItem).map(readBundle))
+        if (rows.some(row => row.state !== 'AVAILABLE' || row.item.missionId?.S !== missionId ||
+            row.item.missionState?.S !== phase)) {
+          return reply(409, { message: 'A package has been claimed or collected. It must not be silently unassigned.' })
+        }
+        try {
+          await db.transactWriteItems({
+            TransactItems: [
+              {
+                Update: {
+                  TableName: missionsTable,
+                  Key: { missionId: { S: missionId } },
+                  UpdateExpression: 'SET #state = :cancelled, #cancelledAt = :now, #cancelledBy = :by',
+                  ConditionExpression: '#state = :phase',
+                  ExpressionAttributeNames: {
+                    '#state': 'state', '#cancelledAt': 'cancelledAt', '#cancelledBy': 'cancelledBy',
+                  },
+                  ExpressionAttributeValues: {
+                    ':cancelled': { S: 'CANCELLED' }, ':now': { S: new Date().toISOString() },
+                    ':by': { S: subject }, ':phase': { S: phase },
+                  },
+                },
+              },
+              ...rows.map(row => ({
+                Update: {
+                  TableName: table, Key: { bundleId: { S: row.task.bundleId } },
+                  UpdateExpression: 'REMOVE #mission, #phase, #recovery, #recoveryAt',
+                  ConditionExpression: '#state = :available AND attribute_not_exists(#owner) AND #mission = :mission AND #phase = :phase',
+                  ExpressionAttributeNames: {
+                    '#state': 'state', '#owner': 'owner', '#mission': 'missionId',
+                    '#phase': 'missionState', '#recovery': 'recoveryReason', '#recoveryAt': 'recoveryAt',
+                  },
+                  ExpressionAttributeValues: {
+                    ':available': { S: 'AVAILABLE' }, ':mission': { S: missionId },
+                    ':phase': { S: phase },
+                  },
+                },
+              })),
+            ],
+          })
+          return reply(200, { cancelled: true, replay: false, missionId })
+        } catch (error) {
+          if (!conditionalConflict(error)) throw error
+          return reply(409, { message: 'Mission commitments changed. Refresh before retrying cancellation.' })
+        }
+      }
+
       if (event.routeKey === 'POST /missions/{missionId}/approve') {
         const denied = requireCoordinator()
         if (denied) return denied
@@ -382,6 +556,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         if (!missionItem) return reply(404, { message: 'Unknown mission.' })
         const state = missionItem.state?.S
         if (!MISSION_STATES.includes(state)) throw new Error('Inconsistent mission record')
+        if (state === 'CANCELLED') return reply(409, { message: 'This mission was cancelled and cannot be approved.' })
 
         // Approval is idempotent and never a state transition backwards: an
         // approved mission stays approved and cannot be revoked here.

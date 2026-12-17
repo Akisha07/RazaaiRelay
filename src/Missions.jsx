@@ -1,214 +1,176 @@
-import { useEffect, useState } from 'react'
-import { configured, finishLogin, missionRequest, signIn, signOut } from './pickupClient'
+import { useState } from 'react'
+import { Icon } from './Art'
+import { missionRequest } from './pickupClient'
+import { findSupplies, overview } from './operations'
+import { useOperations } from './useOperations'
+import { DISTRIBUTION_LOCATIONS } from './locations'
+import { missionContext } from './missionContext'
 
-const emptyDraft = { destination: '', requirement: '', tasks: [] }
-
-function taskLabel(option, inventory) {
-  const point = inventory.find(entry => entry.id === option.pointId)
-  return option.taskId + ' · ' + option.blankets + ' blankets · ' + (point ? point.name : option.pointId)
+const recoveryReasonLabels = {
+  UNAVAILABLE: 'Volunteer unavailable',
+  DELAYED: 'Timing problem',
+  OTHER: 'Another problem',
 }
 
-function missionTaskLabel(task, phase) {
-  if (task.state === 'PICKED_UP') return 'Picked up' + (task.owner ? ' · ' + task.owner : '')
-  if (task.state === 'CLAIMED') return 'Claimed' + (task.owner ? ' · ' + task.owner : '')
-  return phase === 'APPROVED' ? 'Awaiting volunteer' : 'Pending mission approval'
+function recoveryLabel(reason) {
+  return recoveryReasonLabels[reason] ?? 'Volunteer disruption'
 }
 
-export function Missions() {
-  const [token, setToken] = useState(null)
-  const [data, setData] = useState(null)
-  const [status, setStatus] = useState('')
-  const [busy, setBusy] = useState(configured)
-  const [denied, setDenied] = useState(false)
-  const [draft, setDraft] = useState(emptyDraft)
+function taskStatus(task, draft) {
+  if (task.state === 'PICKED_UP') return 'Collected'
+  if (task.state === 'CLAIMED') return 'Claimed by volunteer'
+  if (task.recoveryReason && !draft) return 'Needs replacement volunteer · ' + recoveryLabel(task.recoveryReason)
+  return draft ? 'Pending approval' : 'Ready for volunteer pickup'
+}
 
-  useEffect(() => {
-    if (!configured) return
-    let active = true
-    finishLogin().then(async access => {
-      if (!active || !access) return
-      setToken(access)
-      try {
-        const result = await missionRequest(access)
-        if (active) {
-          setData(result)
-          setDenied(false)
-        }
-      } catch (error) {
-        if (!active) return
-        if (error.status === 403) {
-          setDenied(true)
-        } else {
-          setStatus(error.status === 401 ? 'Sign in again to manage missions.'
-            : 'Could not load missions. Check sign-in and service configuration.')
-        }
-      }
-    }).catch(() => {
-      if (active) setStatus('Could not load missions. Check sign-in and service configuration.')
-    }).finally(() => {
-      if (active) setBusy(false)
-    })
-    return () => { active = false }
-  }, [])
+export function Missions({ session, reports = [], forecasts = [], now }) {
+  const { data, refresh, busy, message, stale } = useOperations(session)
+  const [destination, setDestination] = useState('')
+  const [quantity, setQuantity] = useState('')
+  const [proposal, setProposal] = useState(null)
+  const required = Number(quantity)
+  const stats = overview(data)
+  const metrics = [
+    ['box', stats.total, 'Registered blankets'],
+    ['layers', stats.free, 'Available blankets'],
+    ['check', stats.committed, 'Blankets committed'],
+    ['truck', stats.waiting, 'Awaiting volunteers'],
+    ['people', stats.claimed, 'Pickups claimed'],
+  ]
+  const pointName = task => data.inventory.find(point => point.id === task.pointId)?.name
+  const locked = busy || stale
+  const evidence = missionContext(destination, reports, forecasts, now)
+  const disruptions = data.missions.flatMap(mission => mission.state === 'APPROVED'
+    ? mission.tasks.filter(task => task.state === 'AVAILABLE' && task.recoveryReason)
+      .map(task => ({ mission, task })) : [])
 
-  async function refresh() {
-    setBusy(true)
-    try {
-      setData(await missionRequest(token))
-      setDenied(false)
-      setStatus('')
-    } catch (error) {
-      if (error.status === 403) {
-        setDenied(true)
-        setData(null)
-      } else if ([401, 403].includes(error.status)) {
-        setToken(null)
-        setStatus('Sign in again to manage missions.')
-      } else {
-        setStatus(error.message + ' Refresh before retrying.')
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function create(event) {
+  async function find(event) {
     event.preventDefault()
-    setBusy(true)
-    try {
-      await missionRequest(token, '', {
-        destination: draft.destination.trim(),
-        requirement: Number(draft.requirement),
-        taskIds: draft.tasks,
-      })
-      setDraft(emptyDraft)
-      // refresh() clears stale status, so confirm afterwards.
-      await refresh()
-      setStatus('Mission created as a draft. Its bundles are reserved until you approve it.')
-    } catch (error) {
-      setStatus(error.message)
-      setBusy(false)
+    setProposal(null)
+    const latest = await refresh()
+    if (latest) setProposal(findSupplies(latest.options, required))
+  }
+
+  async function create() {
+    const request = {
+      destination: destination.trim(), requirement: required,
+      taskIds: proposal.packages.map(task => task.taskId),
     }
+    setProposal(null)
+    await refresh(async () => {
+      await missionRequest(session.token, '', request)
+      setDestination('')
+      setQuantity('')
+    }, 'Supplies reserved. Review the draft under Mission progress and approve it to invite volunteers.')
   }
 
-  async function approve(missionId) {
-    setBusy(true)
-    try {
-      await missionRequest(token, '/' + encodeURIComponent(missionId) + '/approve')
-      await refresh()
-      setStatus('Mission approved. Its pickup tasks are now claimable by volunteers.')
-    } catch (error) {
-      setStatus(error.message)
-      setBusy(false)
-    }
+  function cancel(mission) {
+    if (!window.confirm('Cancel ' + mission.destination + '? All its unclaimed packages will return to available inventory. This cannot be undone.')) return
+    setProposal(null)
+    refresh(() => missionRequest(session.token, '/' + encodeURIComponent(mission.missionId) + '/cancel'),
+      'Mission cancelled safely. Its unclaimed blankets are available for new missions.')
   }
 
-  function toggleTask(taskId) {
-    setDraft(current => ({
-      ...current,
-      tasks: current.tasks.includes(taskId)
-        ? current.tasks.filter(id => id !== taskId)
-        : [...current.tasks, taskId],
-    }))
+  function approve(mission) {
+    setProposal(null)
+    refresh(() => missionRequest(session.token, '/' + encodeURIComponent(mission.missionId) + '/approve'),
+      'Mission approved. Volunteers can now claim pickups for ' + mission.destination + '.')
   }
 
-  const inventory = data?.inventory ?? []
-  const options = data?.options ?? []
-  const missions = data?.missions ?? []
-  const selectedBlankets = options
-    .filter(option => draft.tasks.includes(option.taskId))
-    .reduce((sum, option) => sum + option.blankets, 0)
-  const requirement = Number(draft.requirement)
-  const ready = Boolean(token) && !denied && draft.destination.trim() &&
-    Number.isSafeInteger(requirement) && requirement > 0 && draft.tasks.length > 0
-
-  return <section className="card missions">
-    <div className="row heading">
-      <div><h2>Relief missions</h2>
-        <p>Authoritative DynamoDB inventory. Only an approved mission releases its pickup tasks to volunteers.</p>
-      </div>
-      {configured && (token ? <div className="actions">
-        <button disabled={busy} onClick={refresh}>Refresh</button>
-        <button className="secondary" disabled={busy} onClick={signOut}>Sign out</button>
-      </div> : <button disabled={busy}
-        onClick={() => signIn().catch(() => setStatus('Allow session storage to sign in.'))}>Coordinator sign-in</button>)}
+  return <div className="operations">
+    <div className="row section-title">
+      <h2>Operations overview</h2>
+      <button className="secondary" disabled={busy} onClick={() => { setProposal(null); refresh() }}>
+        <Icon name="refresh" size={15}/>{busy ? 'Updating…' : 'Refresh'}
+      </button>
     </div>
-    <p role="status">{!configured ? 'AWS mission planning inactive. Configure the pilot at localhost:5173.' :
-      busy ? 'Contacting mission service...' :
-      status || (denied ? 'This account is not a coordinator. Sign in with a coordinator account.' :
-        !token && 'Invite-only pilot. Sign in with a coordinator account in a separate tab.')}</p>
-
-    {data && !denied && <>
-      <div className="grid labels mission-grid">
-        <span>Collection point</span><span>Total</span><span>Free</span><span>Draft</span>
-        <span>Approved</span><span>Claimed</span><span>Picked up</span>
-      </div>
-      {inventory.map(point => <div className="grid mission-grid" key={point.id}>
-        <span>{point.name}</span>
-        <div><small>Total</small>{point.total}</div>
-        <div><small>Free</small>{point.available}</div>
-        <div><small>Draft</small>{point.reserved}</div>
-        <div><small>Approved</small>{point.approved}</div>
-        <div><small>Claimed</small>{point.claimed}</div>
-        <div><small>Picked up</small>{point.pickedUp}</div>
+    <div className="card totals-panel">
+      {metrics.map(([icon, value, label], i) => <div key={label}>
+        <span className={'tile tone' + i % 4}><Icon name={icon}/></span><b>{value}</b><small>{label}</small>
       </div>)}
-      <p className="note mission-note">Stock counted from DynamoDB: free + draft + approved + claimed + picked up equals total.</p>
-
-      <form onSubmit={create}>
-        <h3>New relief mission</h3>
-        <div className="form-row">
-          <label>Destination
-            <input type="text" value={draft.destination} maxLength={120} placeholder="Shelter or distribution site"
-              onChange={event => setDraft(current => ({ ...current, destination: event.target.value }))}/>
+    </div>
+    {stats.free === 0 && stats.committed > 0 && <p className="notice warning" role="status">
+      No blankets are free for a new mission. The supplies are committed to existing missions.
+      You can cancel a mission that has no volunteer claims or collected packages, or register additional supplies in a future release.
+    </p>}
+    {disruptions.length > 0 && <section className="recovery-banner" aria-label="Recovery needed">
+      <span className="recovery-kicker">Action needed · Volunteer disruption</span>
+      <h2>{disruptions.length} pickup{disruptions.length === 1 ? '' : 's'} need replacement volunteers</h2>
+      <p>A volunteer reported they could not complete a collection. The packages are still assigned to their approved missions, but are available for another volunteer to claim.</p>
+      {disruptions.map(({mission, task}) => <p key={task.bundleId}><b>{mission.destination}</b> · {task.blankets} blankets at {pointName(task)} · {recoveryLabel(task.recoveryReason)}</p>)}
+      <p className="recovery-small">No previously collected stock was released. Ask another volunteer to open Available pickups.</p>
+    </section>}
+    {stats.total > stats.free + stats.committed && <p className="notice">
+      {stats.total - stats.free - stats.committed} blankets belong to earlier pickups outside missions.
+    </p>}
+    <div className="work-columns">
+      <section className="card panel">
+        <h2>Create mission</h2>
+        <p>Where are blankets needed?</p>
+        <form onSubmit={find} onChange={() => setProposal(null)}>
+          <label>Relief destination
+            <input required list="destinations" maxLength={120} placeholder="Choose or enter a shelter"
+              value={destination} disabled={busy} onChange={e => setDestination(e.target.value)}/>
           </label>
-          <label>Blanket requirement
-            <input type="number" min={1} step={1} value={draft.requirement} placeholder="e.g. 10"
-              onChange={event => setDraft(current => ({ ...current, requirement: event.target.value }))}/>
+          <datalist id="destinations">{DISTRIBUTION_LOCATIONS.map(site => <option key={site.id} value={site.name}/>)}</datalist>
+          {evidence && <aside className="mission-evidence" aria-label="Winter-relief context">
+            <b>Why this site may need attention</b>
+            {evidence.unmet === undefined ? <p>{evidence.note}</p> : <>
+              <p><b>{evidence.unmet} people reportedly lacking blankets</b> · {evidence.exposure} · {evidence.note}</p>
+              <p>{evidence.reasons.filter(reason => reason !== 'Blankets needed').join(' · ')}</p>
+              <small>{evidence.weather}</small>
+              <small>Fictional field report and demo location; forecast source is Open-Meteo. This does not approve or change a mission.</small>
+            </>}
+          </aside>}
+          <label>Blankets required
+            <input type="number" required min="1" max={Number.MAX_SAFE_INTEGER} step="1" inputMode="numeric"
+              placeholder="For example, 10" value={quantity} disabled={busy} onChange={e => setQuantity(e.target.value)}/>
           </label>
-        </div>
-        <fieldset>
-          <legend>Pickup tasks · selected {selectedBlankets} blankets
-            {draft.tasks.length > 0 && selectedBlankets < requirement ? ' (below requirement)' : ''}</legend>
-          <div className="task-list">
-            {options.map(option => {
-              const committable = option.state === 'AVAILABLE' && !option.missionState
-              return <label className={'task' + (committable ? '' : ' off')} key={option.taskId}>
-                <input type="checkbox" disabled={!committable} checked={draft.tasks.includes(option.taskId)}
-                  onChange={() => toggleTask(option.taskId)}/>
-                {taskLabel(option, inventory)}
-                {!committable && <small>{option.missionState === 'DRAFT' ? 'reserved' : option.state === 'AVAILABLE' ? 'approved' : option.state.toLowerCase()}</small>}
-              </label>
-            })}
-          </div>
-        </fieldset>
-        <div className="actions">
-          <button type="submit" disabled={!ready || busy}>Create draft mission</button>
-        </div>
-      </form>
-
-      <div className="mission-list">
-        {missions.length === 0 && <p className="note mission-note">No missions yet. Create a draft, then approve it to release its tasks.</p>}
-        {missions.map(mission => <article key={mission.missionId}>
-          <div className="row">
-            <b>{mission.destination}</b>
-            <span className="pill">{mission.state === 'APPROVED' ? 'Approved' : 'Awaiting approval'}</span>
-          </div>
-          <div className="row">
-            <span>{mission.missionId}</span>
-            <span>Requires {mission.requirement} · committed {mission.progress.committed} blankets</span>
-            {mission.state === 'DRAFT'
-              ? <button disabled={busy} onClick={() => approve(mission.missionId)}>Approve mission</button>
-              : <span className="pill">Claims {mission.progress.claimed}/{mission.progress.total} · picked up {mission.progress.pickedUp}</span>}
-          </div>
-          <div className="row">
-            <span>Created by {mission.createdBy}{mission.approvedBy ? ' · approved by ' + mission.approvedBy : ''}</span>
-          </div>
-          {mission.tasks.map(task => <div className="row task" key={task.taskId}>
-            <span>{task.taskId} / {task.bundleId} · {task.blankets} blankets</span>
-            <b>{missionTaskLabel(task, mission.state)}</b>
-          </div>)}
-        </article>)}
-      </div>
-    </>}
-  </section>
+          <button disabled={locked || !destination.trim() || !Number.isSafeInteger(required) || required < 1}>Find available supplies</button>
+        </form>
+        {proposal && <div className={'suggestion' + (proposal.shortage ? ' warning' : '')} aria-live="polite">
+          {proposal.shortage ? <>
+            <b>Short by {proposal.shortage} blankets</b>
+            <p>Only {proposal.available} blankets are free. Nothing was reserved.</p>
+          </> : <>
+            <b>{proposal.total} blankets for {destination.trim()}</b>
+            <p>{proposal.excess ? 'Whole packages add ' + proposal.excess + ' extra blankets.' : 'Exact match for your request.'}</p>
+            {proposal.packages.map(task => <div className="row parcel" key={task.taskId}>
+              <span>{pointName(task)}</span><b>{task.blankets} blankets</b>
+            </div>)}
+            <p>Each row is one sealed package. Creating a draft reserves these supplies until approval.</p>
+            <button disabled={locked} onClick={create}>Create draft mission</button>
+          </>}
+        </div>}
+      </section>
+      <section className="card panel">
+        <h2>Mission progress</h2>
+        <p>Approve a draft to offer its packages to volunteers.</p>
+        {message && <p className={'notice' + (stale ? ' warning' : '')} role="status">{message}</p>}
+        {!data.missions.length && <div className="empty"><Icon name="truck" size={28}/><b>No missions yet</b>
+          <p>Start with a destination and the number of blankets needed.</p></div>}
+        {data.missions.slice().reverse().map(mission => {
+          const draft = mission.state === 'DRAFT'
+          const cancelled = mission.state === 'CANCELLED'
+          const { committed, claimed, total, pickedUp } = mission.progress
+          const canCancel = !cancelled && claimed === 0
+          return <article className="mission" key={mission.missionId}>
+            <div className="row"><h3>{mission.destination}</h3>
+              <span className={'pill' + (draft ? ' warning' : '')}>{cancelled ? 'Cancelled' : draft ? 'Pending approval' : total && pickedUp === total ? 'Collected' : 'Approved'}</span>
+            </div>
+            <p>{cancelled ? 'Cancelled · Supplies safely released' : committed + ' blankets committed · ' + mission.requirement + ' requested'}</p>
+            {!cancelled && committed > mission.requirement && <p className="mission-excess">{committed - mission.requirement} additional blankets are tied to this mission because the selected packages are indivisible.</p>}
+            {!draft && !cancelled && <p>{claimed - pickedUp} claimed · {pickedUp} collected · {total - claimed} awaiting volunteers</p>}
+            {mission.tasks.map(task => <div className="parcel" key={task.taskId}>
+              <b>{pointName(task)} · {task.blankets} blankets</b>
+              <small>{taskStatus(task, draft)}</small>
+            </div>)}
+            {draft && <button disabled={locked} onClick={() => approve(mission)}>Approve mission</button>}
+            {canCancel && <button className="secondary mission-cancel" disabled={locked} onClick={() => cancel(mission)}>Cancel mission and release supplies</button>}
+            {!draft && !cancelled && !canCancel && <p className="mission-protected">This mission has volunteer commitments or collected packages. It cannot be cancelled without handling those commitments first.</p>}
+          </article>
+        })}
+      </section>
+    </div>
+  </div>
 }

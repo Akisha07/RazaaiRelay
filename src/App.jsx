@@ -1,3 +1,4 @@
+import { configured, finishLogin, loadWorkspace, signIn, signOut } from './pickupClient'
 import { useEffect, useRef, useState } from 'react'
 import { inventory, sites, initialPlanning, total, recommend, decide } from './plan'
 import { fetchWeather, formatIstTimestamp } from './weather'
@@ -43,7 +44,8 @@ function subscribeWeatherFetch(signal, onUpdate) {
   )
 }
 
-function App() {
+function Planning({ session }) {
+  const [page, setPage] = useState(session ? 'Operations' : 'Planning demo')
   const dialog = useRef(null)
   const weatherAbortRef = useRef(null)
   const [plan, setPlan] = useState(initialPlanning)
@@ -133,24 +135,20 @@ function App() {
   }
 
   return <>
-    <header><div className="wrap row">
-      <div className="brand"><span className="tile"><Icon name="layers" size={25}/></span>Razaai<span>Relay</span></div>
-      <div className="profile"><span className="avatar">AS</span><div>Ananya Singh<small>Coordinator</small></div></div>
-    </div></header>
-    <main className="wrap">
-      <section className="hero">
-        <Winter/>
-        <div><strong><Icon name="snow" size={17}/> Winter relief 2026</strong>
-        <h1>Blanket distribution</h1>
-        <p>Coordinator dashboard &nbsp;·&nbsp; 3 locations</p></div>
-      </section>
+    <nav className="work-nav" aria-label="Coordinator workspace">
+      {['Operations', 'Field observations', 'Weather', 'Planning demo'].filter(name => session || name !== 'Operations').map(name =>
+        <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => setPage(name)}>{name}</button>)}
+    </nav>
+    {session && <div hidden={page !== 'Operations'}><Missions session={session} reports={reports}
+      forecasts={weather.status === 'ready' ? weather.data.locations : []} now={now}/></div>}
+    <div hidden={page !== 'Planning demo'}>
+      <p className="notice">Local planning exercise · These 100 blankets are separate from the 18-blanket collection pilot. Changes stay in this browser tab and reset on reload.</p>
       <section className="metrics card">
         {metrics.map(([icon,label,value], i) => <div className="metric" key={label}>
           <span className={'tile tone'+i}><Icon name={icon} size={23}/></span>
           <div>{label}<div className="value"><b>{value}</b> blankets</div></div>
         </div>)}
       </section>
-      <p className="note"><Icon name="layers" size={16}/>Local demonstration scenario: 100 blankets held in React state for planning. The AWS-backed collection stock and relief missions are separate and shown below.</p>
 
       <section className={'guard '+(drift?'warning':'')} aria-live="polite">
         <Icon name="guard" size={27}/>
@@ -177,14 +175,16 @@ function App() {
       </section>
       <p className="note"><Icon name="lock" size={16}/>Picked-up blankets are included in allocations and locked to their location.</p>
 
+    </div>
+    <div hidden={page !== 'Field observations'}>
       <AssessmentSection reports={reports} now={now} save={save}
         forecasts={weather.status === 'ready' ? weather.data.locations : []}
         weatherStatus={weather.status}
       />
-      <Missions />
-      <Pickups />
+    </div>
+    <div hidden={page !== 'Weather'}>
       <WeatherSection weather={weather} onRefresh={handleRefreshWeather} />
-    </main>
+    </div>
     <dialog ref={dialog} aria-labelledby="update">
       <h2 id="update">Update verified need</h2>
       <p>Railway Station Area</p>
@@ -195,4 +195,67 @@ function App() {
   </>
 }
 
-export default App
+export default function App() {
+  const [session, setSession] = useState(null)
+  const [loading, setLoading] = useState(configured)
+  const [error, setError] = useState('')
+  const [demo, setDemo] = useState(false)
+
+  useEffect(() => {
+    if (!configured) return
+    let active = true
+    finishLogin().then(async token => {
+      if (!active || !token) return
+      const workspace = await loadWorkspace(token)
+      if (active) setSession({ token, ...workspace })
+    }).catch(() => {
+      if (active) setError('We couldn’t open your workspace. Please sign in again.')
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [])
+
+  function onExpired() {
+    setSession(null)
+    setError('Your session or access changed. Please sign in again.')
+  }
+
+  const volunteer = session?.role === 'Volunteer'
+  const title = volunteer ? 'Volunteer pickups' : session ? 'Relief operations' : demo ? 'Planning exercise' : 'Blanket distribution'
+  return <>
+    <header><div className="wrap row">
+      <div className="brand"><span className="tile"><Icon name="layers" size={25}/></span>Razaai<span>Relay</span></div>
+      {session && <button className="secondary" onClick={signOut}>Sign out</button>}
+      {demo && <button className="secondary" onClick={() => setDemo(false)}>Exit demo</button>}
+    </div></header>
+    <main className="wrap">
+      <section className="hero">
+        <Winter/>
+        <div><strong><Icon name="snow" size={17}/> Winter relief 2026</strong>
+          <h1>{title}</h1>
+          <p>{session ? session.role + ' · Collection pilot' : demo ? 'Local demo · Fictional field reports' : 'From collection points to relief shelters'}</p>
+        </div>
+      </section>
+      {loading ? <p role="status">Opening your workspace…</p> :
+        volunteer ? <Pickups session={{ ...session, onExpired }}/> :
+        session || demo ? <Planning session={session && { ...session, onExpired }}/> :
+        <section className="welcome card">
+          <div>
+            <span className="tile tone0"><Icon name="lock"/></span>
+            <h2>Team sign-in</h2>
+            <p>Use your team account to open your coordinator or volunteer workspace.</p>
+            {configured ? <button onClick={() => signIn().catch(() => setError('Allow session storage to sign in.'))}>Sign in to RazaaiRelay</button>
+              : <p className="notice">Team sign-in is unavailable here. Open the configured pilot at localhost:5173.</p>}
+            {error && <p role="alert">{error}</p>}
+          </div>
+          <div>
+            <span className="tile tone1"><Icon name="layers"/></span>
+            <h2>Explore the planning demo</h2>
+            <p>Try revising a 100-blanket plan with fictional field reports. This exercise has no access to pilot inventory.</p>
+            <button className="secondary" onClick={() => setDemo(true)}>Open local demo</button>
+          </div>
+        </section>}
+    </main>
+  </>
+}

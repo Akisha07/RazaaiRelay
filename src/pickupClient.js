@@ -1,11 +1,12 @@
-const api = import.meta.env.VITE_PICKUP_API
-const login = import.meta.env.VITE_PICKUP_LOGIN
-const client = import.meta.env.VITE_PICKUP_CLIENT
+const api = import.meta.env?.VITE_PICKUP_API
+const login = import.meta.env?.VITE_PICKUP_LOGIN
+const client = import.meta.env?.VITE_PICKUP_CLIENT
 const redirect = 'http://localhost:5173/'
 const key = 'razaai-pickup-pkce'
 export const configured = /^https:\/\/[a-z0-9]+\.execute-api\.ap-southeast-2\.amazonaws\.com$/.test(api)
   && /^https:\/\/[a-z0-9-]+\.auth\.ap-southeast-2\.amazoncognito\.com$/.test(login)
   && /^[a-z0-9]{10,}$/.test(client || '')
+  && typeof window !== 'undefined'
   && window.location.origin + '/' === redirect
 
 function base64url(bytes) {
@@ -55,11 +56,13 @@ export function finishLogin() {
   return exchangePromise ??= exchange()
 }
 
-export async function pickupRequest(token, taskId) {
-  const path = taskId ? '/' + encodeURIComponent(taskId) + '/claim' : ''
-  const response = await fetch(api + '/pickups' + path, {
+export async function pickupRequest(token, taskId, action = 'claim', body, fetchImpl = globalThis.fetch) {
+  if (taskId && !['claim', 'release', 'complete'].includes(action)) throw new Error('Unknown pickup action.')
+  const path = taskId ? '/' + encodeURIComponent(taskId) + '/' + action : ''
+  const response = await fetchImpl((api || '') + '/pickups' + path, {
     method: taskId ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + token },
+    headers: { Authorization: 'Bearer ' + token, ...(body ? { 'content-type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
     redirect: 'error',
   })
   const data = await response.json()
@@ -73,9 +76,15 @@ export async function pickupRequest(token, taskId) {
 
 // Coordinator routes. The backend decides the role from the signed token; the
 // frontend only renders whatever the service allows.
-export async function missionRequest(token, path = '', body) {
-  const response = await fetch(api + '/missions' + path, {
-    method: body ? 'POST' : 'GET',
+export async function missionRequest(
+  token,
+  path = '',
+  body,
+  method = path || body ? 'POST' : 'GET',
+  fetchImpl = globalThis.fetch,
+) {
+  const response = await fetchImpl((api || '') + '/missions' + path, {
+    method,
     headers: {
       Authorization: 'Bearer ' + token,
       ...(body ? { 'content-type': 'application/json' } : {}),
@@ -90,4 +99,15 @@ export async function missionRequest(token, path = '', body) {
     throw error
   }
   return data
+}
+
+// Only an explicit coordinator denial followed by a successful pickup read
+// selects the volunteer workspace. Never infer permissions from local storage.
+export async function loadWorkspace(token, missions = missionRequest, pickups = pickupRequest) {
+  try {
+    return { role: 'Coordinator', data: await missions(token) }
+  } catch (error) {
+    if (error.status !== 403) throw error
+    return { role: 'Volunteer', data: await pickups(token) }
+  }
 }

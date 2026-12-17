@@ -5,6 +5,8 @@ import { env } from 'node:process'
 import { resolve } from 'node:path'
 import { createHandler } from '../backend/service.mjs'
 import { seedItem, tasks } from '../backend/catalog.mjs'
+import { missionRequest } from '../src/pickupClient.js'
+import { findSupplies, volunteerTasks } from '../src/operations.js'
 import { createFakeDb } from './fakeDynamo.mjs'
 
 const bundlesTable = 'local-bundles'
@@ -415,4 +417,89 @@ test('both transactions fail closed for non-conditional and ambiguous errors', a
     for (const request of requests) assert.equal((await run(request)).statusCode, 503)
     assert.equal(calls, 2)
   }
+})
+
+test('parses API Gateway HTTP API bracketed cognito:groups claims safely', async t => {
+  const { run } = await fixture(t, undefined, false)
+  for (const groups of [
+    '[coordinators]',
+    '[coordinators volunteers]',
+    '[volunteers, coordinators]',
+    '["coordinators"]',
+    'volunteers,coordinators',
+  ]) {
+    assert.equal((await run(event('coordinator-demo', missionList, { groups }))).statusCode, 200)
+  }
+  for (const groups of [
+    '[coordinators-fake]',
+    '[volunteers]',
+    '[coordinators',
+    '[]',
+    '',
+  ]) {
+    assert.equal((await run(event('volunteer-a', missionList, { groups }))).statusCode, 403)
+  }
+})
+
+test('missionRequest uses GET for listing and POST with empty body for approvals', async () => {
+  const calls = []
+  const fakeFetch = async (url, init) => {
+    calls.push({ url, ...init })
+    return {
+      ok: true,
+      status: 200,
+      async json() { return { ok: true } },
+    }
+  }
+
+  await missionRequest('tok', '', undefined, undefined, fakeFetch)
+  await missionRequest('tok', '', { destination: 'Depot', requirement: 6, taskIds: ['pick-001'] }, undefined, fakeFetch)
+  await missionRequest('tok', '/mission-1/approve', undefined, undefined, fakeFetch)
+  await missionRequest('tok', '/mission-1/approve', undefined, 'POST', fakeFetch)
+
+  assert.equal(calls[0].method, 'GET')
+  assert.equal(calls[0].body, undefined)
+
+  assert.equal(calls[1].method, 'POST')
+  assert.equal(calls[1].headers['content-type'], 'application/json')
+  assert.match(calls[1].body, /Depot/)
+
+  assert.equal(calls[2].method, 'POST')
+  assert.equal(calls[2].body, undefined)
+  assert.equal(calls[2].headers['content-type'], undefined)
+
+  assert.equal(calls[3].method, 'POST')
+  assert.equal(calls[3].body, undefined)
+  assert.equal(calls[3].headers['content-type'], undefined)
+})
+
+test('a reviewed recommendation cannot take stock reserved before submission', async t => {
+  const { run } = await fixture(t)
+  const inventory = async () => JSON.parse((await run(asCoordinator(missionList))).body)
+  const review = findSupplies((await inventory()).options, 10)
+  assert.equal((await run(createMission('Other shelter', 4, ['pick-002']))).statusCode, 201)
+  const stale = await run(createMission('Station', 10, review.packages.map(p => p.taskId)))
+  assert.equal(stale.statusCode, 409)
+  const latest = await inventory()
+  assert.equal(latest.missions.length, 1)
+  assert.equal(latest.options[0].missionState, null)
+  assert.equal(findSupplies(latest.options, 10).total, 14)
+})
+
+test('only approved routes expose destinations to a volunteer, without owner identity', async t => {
+  const { run } = await fixture(t)
+  const read = async sub => JSON.parse((await run(event(sub, list))).body).pickups
+  const draft = JSON.parse((await run(createMission('Maple Shelter', 10, ['pick-001', 'pick-002']))).body)
+  assert.ok((await read('alice')).every(p => p.destination === null))
+  assert.equal((await run(asCoordinator(missionApprove, { missionId: draft.missionId }))).statusCode, 200)
+  const offered = volunteerTasks(await read('alice')).available
+  assert.deepEqual(offered.map(p => p.destination), ['Maple Shelter', 'Maple Shelter'])
+  assert.equal((await run(asVolunteer(claim, { taskId: offered[0].taskId }))).statusCode, 200)
+  const personal = volunteerTasks(await read('alice'))
+  assert.equal(personal.available.length, 1)
+  assert.equal(personal.mine[0].destination, 'Maple Shelter')
+  const other = await read('bob')
+  assert.equal(other[0].destination, null)
+  assert.doesNotMatch(JSON.stringify(other), /alice|ananya|createdBy|approvedBy|owner/)
+  assert.equal(volunteerTasks(other).mine.length, 0)
 })

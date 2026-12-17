@@ -125,37 +125,93 @@ dialog p {margin:18px 0;color:var(--muted)}
 .comparison small {margin-top:4px}
 .comparison .confirm {color:#924900;font-weight:600}
 .guard button {flex-shrink:0}
-.pickups .row {flex-wrap:wrap}
-.pickups article {border-top:1px solid var(--line);padding:12px 24px}
-.pickups article .row {padding:7px 0}
-.pickups p {font-size:14px;color:var(--muted);margin-top:5px}
-.pickups p[role=status]:not(:empty) {margin:0 24px 18px}
-.pickups button:disabled {opacity:.6;cursor:wait}
 @media(max-width:900px) {.guard {flex-wrap:wrap}}
+button:disabled {opacity:.56;cursor:default}
+button:focus-visible,input:focus-visible {outline:3px solid #4ca9aa;outline-offset:2px}
+.work-nav {display:flex;gap:6px;margin:0 0 22px;padding:5px;background:#e6eef1;border-radius:13px}
+.work-nav button {flex:1;color:#47616f;background:transparent;font-size:14px}
+.work-nav [aria-current] {background:white;color:var(--green);box-shadow:0 2px 6px #17494a12}
+.welcome,.work-columns {display:grid;grid-template-columns:1fr 1fr}
+.welcome>div {padding:32px;display:grid;justify-items:start;gap:14px;align-content:start}
+.welcome>div+div {border-left:1px solid var(--line);background:#fbfdfd}
+.welcome p,.panel p {color:var(--muted);font-size:14px}
+.welcome h2 {font-size:22px}
+.welcome [role=alert] {color:#973620}
+.notice {padding:13px 16px;background:#e3f4f1;color:#105f59;border-radius:10px;font-size:14px;margin-bottom:18px;overflow-wrap:anywhere}
+.notice.warning {background:#fff2d7;color:#844e00}
+.operations .row {flex-wrap:wrap}
+.section-title {margin-bottom:14px}
+.section-title button {padding:9px 12px}
+.totals-panel {display:grid;grid-template-columns:repeat(5,1fr);padding:22px 0}
+.totals-panel>div {padding:0 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center}
+.totals-panel>div+div {border-left:1px solid var(--line)}
+.totals-panel b {font-size:29px;letter-spacing:-1px}
+.totals-panel small {grid-column:1/-1;font-size:14px}
+.work-columns {align-items:start;gap:20px}
+.panel {padding:24px;min-width:0;overflow-wrap:anywhere}
+.panel p {margin-top:7px}
+.panel .notice {margin:14px 0}
+.panel form,.panel label {display:grid;gap:8px}
+.panel form {gap:17px;margin-top:22px}
+.panel label {font-size:14px;font-weight:600;min-width:0}
+.panel input {width:100%;min-width:0;border:1px solid #c6d6dc;padding:12px;border-radius:9px;font:inherit;font-weight:400;color:inherit}
+.panel button,.welcome button {min-height:44px;font-size:14px}
+.panel button {width:100%}
+.suggestion,.empty {margin-top:20px;border-radius:13px;padding:18px}
+.suggestion:not(.warning) {background:#eaf7f4;color:#075950}
+.suggestion button,.mission button {margin-top:15px}
+.parcel {border-top:1px solid #193c4d1c;padding-top:11px;margin-top:11px;font-size:14px}
+.parcel small,.route small {font-size:13px;margin:4px 0}
+.empty {text-align:center;padding:42px 20px;background:#f6f9fa;border:1px dashed #cbdcdf}
+.empty svg {display:block;margin:0 auto 13px;color:var(--green)}
+.mission {border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
+.mission h3 {font-size:17px;margin:0;min-width:0}
+.route {display:grid;gap:15px;margin-top:15px;padding-left:20px;position:relative}
+.route:before {content:"";position:absolute;top:14px;bottom:30px;left:4px;border-left:2px dotted #88bcb8}
+.route>div {position:relative}
+.route>div:before {position:absolute;left:-20px;top:7px;content:"";width:10px;height:10px;background:var(--green);border-radius:50%}
+.route>div+div:before {background:#bb741b}
+@media(max-width:940px){
+  .totals-panel>div {padding:0 11px}
+  .totals-panel small {font-size:13px}
+}
+@media(max-width:780px){
+  .work-columns,.welcome {grid-template-columns:1fr;gap:0}
+  .welcome>div+div {border-left:0;border-top:1px solid var(--line)}
+  .welcome>div,.panel {padding:19px}
+  .totals-panel {grid-template-columns:repeat(6,1fr);row-gap:18px;padding:16px 0}
+  .totals-panel>div {grid-column:span 2;grid-template-columns:1fr;justify-items:center;text-align:center;align-content:start}
+  .totals-panel>div:nth-child(n+4) {grid-column:span 3}
+  .totals-panel>div:nth-child(4) {border:0}
+  .totals-panel b {font-size:24px}
+  .totals-panel .tile {display:none}
+  .work-nav {display:grid;grid-template-columns:1fr 1fr}
+  .work-nav button {padding:10px 4px;font-size:13px}
+  .section-title h2 {font-size:17px}
+  .panel input {font-size:16px}
+  .brand {font-size:19px}
+  header .row {height:64px}
+  header button {padding:9px}
+  .hero p {font-size:13px}
+}
 
-/* AWS-backed coordinator mission planning */
-.missions .row {flex-wrap:wrap}
-.missions article {border-top:1px solid var(--line);padding:12px 24px}
-.missions article .row {padding:7px 0}
-.missions article .row.task span {color:var(--muted);font-size:14px}
-.missions p {font-size:14px;color:var(--muted);margin-top:5px}
-.missions p[role=status]:not(:empty) {margin:0 24px 18px}
-.missions button:disabled {opacity:.6;cursor:wait}
-.mission-grid {grid-template-columns:26% 12% 12% 12% 12% 12% 14%}
-.mission-grid small {display:none}
-.mission-note {margin:14px 24px}
-.missions form {display:grid;gap:14px;padding:18px 24px;border-top:1px solid var(--line)}
-.missions form h3 {margin:0;font-size:15px}
-.missions .form-row {display:flex;gap:14px;flex-wrap:wrap}
-.missions .form-row label {display:grid;gap:6px;font-size:13px;font-weight:600;flex:1 1 220px}
-.missions input[type=text],.missions input[type=number] {border:1px solid #cedee1;border-radius:9px;padding:10px 12px;font:inherit;font-size:14px}
-.missions input:focus {outline:2px solid #9ad7cd;border-color:var(--green)}
-.missions fieldset {border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0}
-.missions legend {font-size:13px;font-weight:600;padding:0 6px}
-.missions .task-list {display:flex;flex-wrap:wrap;gap:10px}
-.missions label.task {display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:13px;font-weight:600;cursor:pointer}
-.missions label.task.off {opacity:.55;cursor:not-allowed}
-.missions label.task small {display:inline;color:var(--muted);font-weight:500}
-.missions label.task input {accent-color:var(--green)}
-.missions .actions {display:flex;justify-content:flex-end}
-.mission-list article:first-child {border-top:1px solid var(--line)}
+/* Recovery and custody actions: clearly separate physically collected stock from reassignment. */
+.recovery-banner {background:#fff7e9;border:1px solid #e7bc6e;border-left:5px solid #bc761a;border-radius:15px;padding:22px;margin:0 0 20px;color:#62421c}
+.recovery-banner h2 {margin:6px 0 9px;color:#543818}
+.recovery-banner p {margin:9px 0;font-size:14px;line-height:1.5}
+.recovery-kicker {font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.09em}
+.recovery-small {font-size:12px!important;opacity:.85}
+.mission-excess {background:#fff6e5;color:#89550d!important;padding:8px 12px;border-radius:9px}
+.mission-protected {font-size:12px!important;color:#765d46!important}
+.panel .mission-cancel {margin-top:10px;color:#94451e;border-color:#dabaa8;background:#fffaf6}
+.pickup-recovered {background:#fff4d9;padding:11px 12px;border-radius:9px;color:#81520f!important;font-weight:600}
+.pickup-guidance {font-size:13px!important;margin-top:14px!important}
+.panel .pickup-release {margin-top:9px}
+.recovery-form {padding:14px;border:1px solid #e2bf8b;background:#fffcf6;border-radius:12px;margin-top:10px}
+.recovery-form select {display:block;width:100%;margin-top:7px;padding:12px;border-radius:9px;border:1px solid #bdab92;background:white;font:inherit}
+.recovery-form .row {gap:8px;margin-top:10px;align-items:stretch}
+.recovery-form .row button {flex:1}
+
+.mission-evidence {border-radius:12px;background:#f1f8fa;border:1px solid #cbdce0;padding:14px;color:#1d4b5c;font-size:13px}
+.mission-evidence p {margin:7px 0!important;color:#305965!important}
+.mission-evidence small {display:block;margin-top:7px;font-size:12px;line-height:1.5}

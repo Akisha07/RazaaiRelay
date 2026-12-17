@@ -1,0 +1,11 @@
+* {box-sizing:border-box}
+:root {font:15px "Segoe UI",Arial,sans-serif;color:#172f3b;background:#f5f8fa;--green:#08786e;--line:#e2e9ed;--muted:#57707e}
+body,h1,h2,p {margin:0}
+h2 {font-size:19px;letter-spacing:-.45px}
+button,.pill,.tile,.profile,.brand,.row,.actions,.note,.name,.bar,.guard,.metric,strong {display:flex;align-items:center;gap:10px}
+button {justify-content:center;background:var(--green);border:1px solid transparent;color:white;font:inherit;font-size:13px;font-weight:600;padding:11px 16px;border-radius:9px;cursor:pointer}
+button:hover {filter:brightness(.94)}
+.secondary {background:white;border-color:#cedee1;color:#156862}
+svg {flex-shrink:0;vertical-align:middle}
+small {display:block;color:var(--muted);font-weight:400}
+p {line-height:1.5}

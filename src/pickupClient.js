@@ -70,3 +70,24 @@ export async function pickupRequest(token, taskId) {
   }
   return data
 }
+
+// Coordinator routes. The backend decides the role from the signed token; the
+// frontend only renders whatever the service allows.
+export async function missionRequest(token, path = '', body) {
+  const response = await fetch(api + '/missions' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    redirect: 'error',
+  })
+  const data = await response.json()
+  if (!response.ok) {
+    const error = new Error(data.message || 'Mission service unavailable.')
+    error.status = response.status
+    throw error
+  }
+  return data
+}

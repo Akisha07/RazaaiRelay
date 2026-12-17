@@ -1,8 +1,12 @@
 # RazaaiRelay
 
-See the [AWS pickup pilot guide](AWS-PICKUPS.md) for the architecture, local tests,
+See the [AWS pickup and mission guide](AWS-PICKUPS.md) for the architecture, local tests,
 approval-gated deployment, two-volunteer verification and cleanup instructions.
-The dashboard works without AWS configuration.
+
+The dashboard works without AWS configuration. Its 100-blanket plan is a clearly
+labelled local demonstration held in React state; the relief missions and volunteer
+pickups sections read the authoritative DynamoDB inventory and are never combined
+with it.
 
 ## React + Vite
 

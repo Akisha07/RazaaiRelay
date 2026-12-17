@@ -4,6 +4,7 @@ import { fetchWeather, formatIstTimestamp } from './weather'
 import { initialReports, stationUpdate } from './reports'
 import { Recommendation } from './Recommendation'
 import { WeatherSection } from './WeatherSection'
+import { Missions } from './Missions'
 import { Pickups } from './Pickups'
 import { AssessmentSection } from './AssessmentSection'
 import { Icon, Winter } from './Art'
@@ -149,6 +150,7 @@ function App() {
           <div>{label}<div className="value"><b>{value}</b> blankets</div></div>
         </div>)}
       </section>
+      <p className="note"><Icon name="layers" size={16}/>Local demonstration scenario: 100 blankets held in React state for planning. The AWS-backed collection stock and relief missions are separate and shown below.</p>
 
       <section className={'guard '+(drift?'warning':'')} aria-live="polite">
         <Icon name="guard" size={27}/>
@@ -179,6 +181,7 @@ function App() {
         forecasts={weather.status === 'ready' ? weather.data.locations : []}
         weatherStatus={weather.status}
       />
+      <Missions />
       <Pickups />
       <WeatherSection weather={weather} onRefresh={handleRefreshWeather} />
     </main>

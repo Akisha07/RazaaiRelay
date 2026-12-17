@@ -1,0 +1,369 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { env } from 'node:process'
+import { resolve } from 'node:path'
+import { createHandler } from '../backend/service.mjs'
+import { seedItem, tasks } from '../backend/catalog.mjs'
+import { createFakeDb } from './fakeDynamo.mjs'
+
+const bundlesTable = 'local-bundles'
+const missionsTable = 'local-missions'
+const client = 'test-client'
+const group = 'coordinators'
+const list = 'GET /pickups'
+const claim = 'POST /pickups/{taskId}/claim'
+const missionList = 'GET /missions'
+const missionCreate = 'POST /missions'
+const missionApprove = 'POST /missions/{missionId}/approve'
+
+// Emulate Gateway's trusted event, not a browser-supplied identity field.
+// The coordinator group only ever arrives inside the signed token claims.
+function event(sub, routeKey, { taskId = 'pick-001', missionId, body, groups } = {}) {
+  const claims = { token_use: 'access', client_id: client, sub }
+  if (groups) claims['cognito:groups'] = groups
+  return {
+    routeKey,
+    pathParameters: { taskId, missionId },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    requestContext: { authorizer: { jwt: { claims } } },
+  }
+}
+
+const asCoordinator = (routeKey, options = {}) => event('ananya', routeKey, { ...options, groups: ['coordinators'] })
+const asVolunteer = (routeKey, options = {}) => event('alice', routeKey, options)
+
+// Optional second pass with real SDK serialization, DynamoDB expressions and
+// transactions against a loopback-compatible server. Dummy credentials and an
+// explicit endpoint prevent any AWS fallback. dynalite 4.0.0 has no
+// TransactWriteItems, so transaction tests probe once and fall back to the
+// in-memory fake instead of returning misleading 503s.
+let transactionSupport
+let warned = false
+
+async function transactionProbe(load) {
+  if (transactionSupport !== undefined) return transactionSupport
+  const server = load('dynalite')({ createTableMs: 0 })
+  await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok))
+  const { DynamoDB } = load('@aws-sdk/client-dynamodb')
+  const db = new DynamoDB({
+    endpoint: 'http://127.0.0.1:' + server.address().port, region: 'ap-southeast-2',
+    credentials: { accessKeyId: 'local', secretAccessKey: 'local' },
+  })
+  try {
+    await db.createTable({
+      TableName: 'probe-table',
+      AttributeDefinitions: [{ AttributeName: 'id', AttributeType: 'S' }],
+      KeySchema: [{ AttributeName: 'id', KeyType: 'HASH' }],
+      ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 },
+    })
+    await db.transactWriteItems({
+      TransactItems: [{ Put: { TableName: 'probe-table', Item: { id: { S: 'probe' } } } }],
+    })
+    transactionSupport = true
+  } catch {
+    transactionSupport = false
+  } finally {
+    db.destroy()
+    server.close()
+  }
+  return transactionSupport
+}
+
+async function dynaliteFixture(t, items, load) {
+  const server = load('dynalite')({ createTableMs: 0 })
+  await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok))
+  const { DynamoDB, waitUntilTableExists } = load('@aws-sdk/client-dynamodb')
+  const db = new DynamoDB({
+    endpoint: 'http://127.0.0.1:' + server.address().port, region: 'ap-southeast-2',
+    credentials: { accessKeyId: 'local', secretAccessKey: 'local' },
+  })
+  const shutdown = () => {
+    db.destroy()
+    server.close()
+  }
+  try {
+    for (const [name, key] of [[bundlesTable, 'bundleId'], [missionsTable, 'missionId']]) {
+      await db.createTable({
+        TableName: name,
+        AttributeDefinitions: [{ AttributeName: key, AttributeType: 'S' }],
+        KeySchema: [{ AttributeName: key, KeyType: 'HASH' }],
+        ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 },
+      })
+      await waitUntilTableExists({ client: db, maxWaitTime: 5, minDelay: 1, maxDelay: 2 }, { TableName: name })
+    }
+    for (const Item of items) await db.putItem({ TableName: bundlesTable, Item })
+  } catch {
+    shutdown()
+    return null
+  }
+  t.after(shutdown)
+  return { db, run: createHandler(db, bundlesTable, client, missionsTable, group) }
+}
+
+async function fixture(t, items = tasks.map(seedItem), needsTransactions = true) {
+  if (env.PICKUP_TEST_MODULES) {
+    const load = createRequire(resolve(env.PICKUP_TEST_MODULES, 'package.json'))
+    if (await transactionProbe(load) || !needsTransactions) {
+      const live = await dynaliteFixture(t, items, load)
+      if (live) return live
+    } else if (!warned) {
+      warned = true
+      t.diagnostic('Emulator has no TransactWriteItems; mission transaction tests use the in-memory fake')
+    }
+  }
+  const db = createFakeDb()
+  db.createTable(bundlesTable, 'bundleId')
+  db.createTable(missionsTable, 'missionId')
+  for (const Item of items) await db.putItem({ TableName: bundlesTable, Item })
+  return { db, run: createHandler(db, bundlesTable, client, missionsTable, group) }
+}
+
+const createMission = (destination, requirement, taskIds) =>
+  asCoordinator(missionCreate, { body: { destination, requirement, taskIds } })
+
+test('coordinator role comes from the token and cannot be self-granted', async t => {
+  const { run } = await fixture(t, undefined, false)
+  // A valid volunteer token is refused on every mission route.
+  assert.equal((await run(asVolunteer(missionList))).statusCode, 403)
+  assert.equal((await run(asVolunteer(missionCreate, { body: {} }))).statusCode, 403)
+  assert.equal((await run(asVolunteer(missionApprove, { missionId: 'mission-x' }))).statusCode, 403)
+  // Group-shaped data in a request body is ignored; identity is not read there.
+  const smuggled = asVolunteer(missionCreate, {
+    body: { destination: 'X', requirement: 1, taskIds: ['pick-001'], createdBy: 'ananya' },
+  })
+  assert.equal((await run(smuggled)).statusCode, 403)
+  // Broken authentication is refused even when a group claim is present.
+  for (const patch of [{ client_id: 'other' }, { token_use: 'id' }, { sub: '' }]) {
+    const forged = asCoordinator(missionList)
+    Object.assign(forged.requestContext.authorizer.jwt.claims, patch)
+    assert.equal((await run(forged)).statusCode, 401)
+  }
+  // A signed-in coordinator is allowed, as is a string-encoded group claim.
+  assert.equal((await run(asCoordinator(missionList))).statusCode, 200)
+  const stringGroup = asCoordinator(missionList)
+  stringGroup.requestContext.authorizer.jwt.claims['cognito:groups'] = group
+  assert.equal((await run(stringGroup)).statusCode, 200)
+  // Without mission configuration the routes fail closed and pickups still work.
+  const unconfigured = createHandler(createFakeDbForPickups(), bundlesTable, client)
+  assert.equal((await unconfigured(asCoordinator(missionList))).statusCode, 503)
+  assert.equal((await unconfigured(asVolunteer(list))).statusCode, 200)
+})
+
+function createFakeDbForPickups() {
+  const db = createFakeDb()
+  db.createTable(bundlesTable, 'bundleId')
+  for (const Item of tasks.map(seedItem)) db.putItem({ TableName: bundlesTable, Item })
+  return db
+}
+
+test('coordinator creates a draft mission and only approval releases its tasks', async t => {
+  const { run } = await fixture(t)
+  const created = await run(createMission('Railway shelter', 10, ['pick-001', 'pick-002']))
+  assert.equal(created.statusCode, 201)
+  const mission = JSON.parse(created.body)
+  assert.equal(mission.state, 'DRAFT')
+  assert.equal(mission.createdBy, 'ananya')
+  assert.equal(mission.progress.committed, 10)
+  assert.deepEqual(mission.tasks.map(task => task.state), ['AVAILABLE', 'AVAILABLE'])
+
+  // The draft reserves exactly its bundles: volunteers see them but cannot claim.
+  const during = JSON.parse((await run(asVolunteer(list))).body)
+  assert.deepEqual(during.collectionPoints.map(point => point.available), [0, 8])
+  assert.equal(during.pickups[0].missionState, 'DRAFT')
+  const blocked = await run(asVolunteer(claim))
+  assert.equal(blocked.statusCode, 409)
+  assert.match(JSON.parse(blocked.body).message, /reserved for a mission/)
+
+  const approved = await run(asCoordinator(missionApprove, { missionId: mission.missionId }))
+  assert.equal(approved.statusCode, 200)
+  const view = JSON.parse(approved.body)
+  assert.equal(view.state, 'APPROVED')
+  assert.equal(view.approvedBy, 'ananya')
+
+  // Approval hands the tasks back to volunteers as claimable stock.
+  const after = JSON.parse((await run(asVolunteer(list))).body)
+  assert.deepEqual(after.collectionPoints.map(point => point.available), [10, 8])
+  assert.equal(after.pickups[0].missionState, 'APPROVED')
+  const claimed = await run(asVolunteer(claim))
+  assert.equal(claimed.statusCode, 200)
+  assert.equal(JSON.parse(claimed.body).mine, true)
+})
+
+test('mission creation fails when inventory cannot cover the commitment', async t => {
+  const { run } = await fixture(t, undefined, false)
+  // Selected tasks must cover the blanket requirement.
+  const short = await run(createMission('Depot', 12, ['pick-001', 'pick-002']))
+  assert.equal(short.statusCode, 400)
+  assert.match(JSON.parse(short.body).message, /cover 10 blankets/)
+  const beyondStock = await run(createMission('Depot', 25, ['pick-001', 'pick-002', 'pick-003']))
+  assert.equal(beyondStock.statusCode, 400)
+  // A claimed bundle cannot be promised to a mission.
+  await run(asVolunteer(claim))
+  const claimed = await run(createMission('Depot', 6, ['pick-001']))
+  assert.equal(claimed.statusCode, 409)
+  // Malformed requests are rejected before any write.
+  for (const body of [
+    { destination: '', requirement: 6, taskIds: ['pick-001'] },
+    { destination: 'Depot', requirement: 0, taskIds: ['pick-001'] },
+    { destination: 'Depot', requirement: 1.5, taskIds: ['pick-001'] },
+    { destination: 'Depot', requirement: 6, taskIds: ['pick-999'] },
+    { destination: 'Depot', requirement: 6, taskIds: ['pick-001', 'pick-001'] },
+    { destination: 'Depot', requirement: 6, taskIds: [] },
+  ]) {
+    assert.equal((await run(createMission(body.destination, body.requirement, body.taskIds))).statusCode, 400)
+  }
+  assert.equal((await run(asCoordinator(missionCreate))).statusCode, 400)
+  // Nothing was reserved or created by the failed attempts: only the
+  // volunteer's own claim moved stock.
+  const pickups = JSON.parse((await run(asVolunteer(list))).body)
+  assert.deepEqual(pickups.collectionPoints.map(point => point.available), [4, 8])
+  assert.equal(pickups.pickups.every(task => task.missionState === null), true)
+  const missions = JSON.parse((await run(asCoordinator(missionList))).body)
+  assert.equal(missions.missions.length, 0)
+})
+
+test('the same bundle can never be committed to two missions', async t => {
+  const { run } = await fixture(t)
+  const first = JSON.parse((await run(createMission('Shelter A', 6, ['pick-001']))).body)
+  const clash = await run(createMission('Shelter B', 6, ['pick-001']))
+  assert.equal(clash.statusCode, 409)
+  assert.match(JSON.parse(clash.body).message, /already committed/)
+  // A different bundle is still free for a second mission.
+  assert.equal((await run(createMission('Shelter B', 4, ['pick-002']))).statusCode, 201)
+
+  // Concurrent creates over the same bundle: exactly one wins.
+  const race = await Promise.all([
+    run(createMission('Shelter C', 8, ['pick-003'])),
+    run(createMission('Shelter D', 8, ['pick-003'])),
+  ])
+  assert.deepEqual(race.map(response => response.statusCode).sort(), [201, 409])
+
+  // After approval the bundle stays committed; a new mission still cannot take it.
+  assert.equal((await run(asCoordinator(missionApprove, { missionId: first.missionId }))).statusCode, 200)
+  assert.equal((await run(createMission('Shelter C', 6, ['pick-001']))).statusCode, 409)
+  const missions = JSON.parse((await run(asCoordinator(missionList))).body)
+  assert.equal(missions.missions.length, 3)
+})
+
+test('volunteers claim an approved mission through the existing pickup route', async t => {
+  const { run } = await fixture(t)
+  const mission = JSON.parse((await run(createMission('Cedar shelter', 8, ['pick-003']))).body)
+  // Before approval the task is reserved, not claimable.
+  assert.equal((await run(asVolunteer(claim, { taskId: 'pick-003' }))).statusCode, 409)
+  assert.equal((await run(asCoordinator(missionApprove, { missionId: mission.missionId }))).statusCode, 200)
+
+  const won = await run(asVolunteer(claim, { taskId: 'pick-003' }))
+  assert.equal(won.statusCode, 200)
+  assert.equal(JSON.parse(won.body).state, 'CLAIMED')
+  assert.equal(JSON.parse(won.body).mine, true)
+  // Another volunteer is refused and the pickup view never exposes identities.
+  const lost = await run(event('bob', claim, { taskId: 'pick-003' }))
+  assert.equal(lost.statusCode, 409)
+  const raw = await run(event('bob', list))
+  assert.ok(!raw.body.includes('ananya'))
+  const view = JSON.parse(raw.body)
+  assert.equal(view.pickups.find(task => task.taskId === 'pick-003').mine, false)
+  // The winner's retry stays idempotent.
+  const replay = await run(asVolunteer(claim, { taskId: 'pick-003' }))
+  assert.equal(replay.statusCode, 200)
+  assert.equal(JSON.parse(replay.body).replay, true)
+})
+
+test('existing claims and picked-up bundles are protected from missions', async t => {
+  const { run, db } = await fixture(t, undefined, false)
+  // A volunteer claims first; a later mission cannot take that bundle.
+  assert.equal((await run(asVolunteer(claim))).statusCode, 200)
+  const attempt = await run(createMission('Depot', 6, ['pick-001']))
+  assert.equal(attempt.statusCode, 409)
+  const pickups = JSON.parse((await run(asVolunteer(list))).body)
+  assert.equal(pickups.pickups[0].state, 'CLAIMED')
+  assert.equal(pickups.collectionPoints[0].available, 4)
+  const missions = JSON.parse((await run(asCoordinator(missionList))).body)
+  assert.equal(missions.missions.length, 0)
+
+  // Picked-up custody is equally unavailable to mission creation.
+  const picked = seedItem(tasks[2])
+  picked.state.S = 'PICKED_UP'
+  picked.owner = { S: 'alice' }
+  await db.putItem({ TableName: bundlesTable, Item: picked })
+  const fromPickedUp = await run(createMission('Depot', 8, ['pick-003']))
+  assert.equal(fromPickedUp.statusCode, 409)
+  assert.equal((await run(asVolunteer(claim, { taskId: 'pick-003' }))).statusCode, 409)
+})
+
+test('approval re-validates every bundle and is idempotent', async t => {
+  const { run, db } = await fixture(t)
+  const mission = JSON.parse((await run(createMission('Shelter', 6, ['pick-001']))).body)
+
+  // Simulate an out-of-band rewrite moving the reserved bundle elsewhere.
+  const moved = seedItem(tasks[0])
+  moved.missionId = { S: 'mission-somewhere-else' }
+  moved.missionState = { S: 'DRAFT' }
+  await db.putItem({ TableName: bundlesTable, Item: moved })
+  const rejected = await run(asCoordinator(missionApprove, { missionId: mission.missionId }))
+  assert.equal(rejected.statusCode, 409)
+  let reported = JSON.parse((await run(asCoordinator(missionList))).body)
+  assert.equal(reported.missions[0].state, 'DRAFT')
+
+  // Restore the bundle, approve, then repeat: approval never runs backwards.
+  await db.putItem({ TableName: bundlesTable, Item: { ...seedItem(tasks[0]), missionId: { S: mission.missionId }, missionState: { S: 'DRAFT' } } })
+  assert.equal((await run(asCoordinator(missionApprove, { missionId: mission.missionId }))).statusCode, 200)
+  const replay = await run(asCoordinator(missionApprove, { missionId: mission.missionId }))
+  assert.equal(replay.statusCode, 200)
+  const view = JSON.parse(replay.body)
+  assert.equal(view.replay, true)
+  assert.equal(view.state, 'APPROVED')
+
+  reported = JSON.parse((await run(asCoordinator(missionList))).body)
+  assert.equal(reported.missions[0].state, 'APPROVED')
+  assert.equal(reported.missions[0].progress.committed, 6)
+  assert.equal((await run(asCoordinator(missionApprove, { missionId: 'mission-missing' }))).statusCode, 404)
+  assert.equal((await run({ ...asCoordinator(missionApprove, { missionId: mission.missionId }), body: '{"sub":"mallory"}' })).statusCode, 400)
+})
+
+test('mission progress reports claims, pickups and stock from the backend', async t => {
+  const { run, db } = await fixture(t)
+  const mission = JSON.parse((await run(createMission('Winter shelter', 10, ['pick-001', 'pick-002']))).body)
+
+  let view = JSON.parse((await run(asCoordinator(missionList))).body)
+  assert.deepEqual(view.missions[0].progress,
+    { total: 2, available: 2, claimed: 0, pickedUp: 0, committed: 10 })
+  assert.equal(view.options.length, 3)
+  assert.equal(view.options.find(option => option.taskId === 'pick-001').missionState, 'DRAFT')
+  assert.equal((await run(asCoordinator(missionApprove, { missionId: mission.missionId }))).statusCode, 200)
+  await run(asVolunteer(claim))
+
+  // The pilot has no pickup-completion route, so simulate the handover.
+  const done = seedItem(tasks[1])
+  done.state.S = 'PICKED_UP'
+  done.owner = { S: 'alice' }
+  done.missionId = { S: mission.missionId }
+  done.missionState = { S: 'APPROVED' }
+  await db.putItem({ TableName: bundlesTable, Item: done })
+
+  view = JSON.parse((await run(asCoordinator(missionList))).body)
+  const reported = view.missions[0]
+  assert.equal(reported.state, 'APPROVED')
+  assert.deepEqual(reported.progress,
+    { total: 2, available: 0, claimed: 2, pickedUp: 1, committed: 10 })
+  assert.equal(reported.tasks.find(task => task.taskId === 'pick-001').owner, 'alice')
+  assert.equal(reported.tasks.find(task => task.taskId === 'pick-002').state, 'PICKED_UP')
+
+  // Collection-point stock buckets are exclusive and sum to the total.
+  const maple = view.inventory.find(point => point.id === 'cp-maple')
+  assert.deepEqual(maple, {
+    id: 'cp-maple', name: 'Maple Community Hall',
+    total: 10, available: 0, reserved: 0, approved: 0, claimed: 6, pickedUp: 4,
+  })
+  const cedar = view.inventory.find(point => point.id === 'cp-cedar')
+  assert.deepEqual(cedar, {
+    id: 'cp-cedar', name: 'Cedar Depot',
+    total: 8, available: 8, reserved: 0, approved: 0, claimed: 0, pickedUp: 0,
+  })
+
+  // The volunteer view agrees with the coordinator view.
+  const pickups = JSON.parse((await run(asVolunteer(list))).body)
+  assert.equal(pickups.collectionPoints[0].available, 0)
+  assert.equal(pickups.collectionPoints[1].available, 8)
+})

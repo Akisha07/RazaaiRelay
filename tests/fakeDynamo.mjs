@@ -1,0 +1,209 @@
+// Minimal in-memory DynamoDB for tests: only the operations the pickup and
+// mission services use, with real conditional-expression semantics so a wrong
+// condition fails exactly like AWS. Attributes are plain JSON values, so a
+// JSON round-trip is a safe deep copy.
+
+const clone = value => JSON.parse(JSON.stringify(value))
+
+function conditionalFailed() {
+  const error = new Error('The conditional request failed')
+  error.name = 'ConditionalCheckFailedException'
+  return error
+}
+
+function resolveName(name, names) {
+  if (!name.startsWith('#')) return name
+  const resolved = names?.[name]
+  if (!resolved) throw new Error('Unknown expression attribute name ' + name)
+  return resolved
+}
+
+// and := or (AND or)* ; or := primary (OR primary)* ;
+// primary := '(' or ')' | attribute_not_exists(name) | name (= | <>) value
+function parseCondition(text) {
+  let i = 0
+  const skip = () => { while (i < text.length && /\s/.test(text[i])) i += 1 }
+  const fail = () => { throw new Error('Cannot parse condition: ' + text) }
+  const name = () => {
+    skip()
+    const match = /^[:#A-Za-z][#A-Za-z0-9_]*/.exec(text.slice(i))
+    if (!match) fail()
+    i += match[0].length
+    return match[0]
+  }
+  const keyword = word => {
+    skip()
+    if (!text.startsWith(word, i) || /[\w]/.test(text[i + word.length] ?? '')) return false
+    i += word.length
+    return true
+  }
+  const expect = character => {
+    skip()
+    if (text[i] !== character) fail()
+    i += 1
+  }
+  function primary() {
+    skip()
+    if (text[i] === '(') {
+      i += 1
+      const node = orNode()
+      expect(')')
+      return node
+    }
+    if (text.startsWith('attribute_not_exists', i)) {
+      i += 'attribute_not_exists'.length
+      expect('(')
+      const argument = name()
+      expect(')')
+      return { op: 'missing', name: argument }
+    }
+    const attribute = name()
+    skip()
+    let op
+    if (text.startsWith('<>', i)) { i += 2; op = 'ne' } else if (text[i] === '=') { i += 1; op = 'eq' } else fail()
+    const value = name()
+    if (!value.startsWith(':')) fail()
+    return { op, name: attribute, value }
+  }
+  function andNode() {
+    let node = primary()
+    while (keyword('AND')) node = { op: 'and', left: node, right: primary() }
+    return node
+  }
+  function orNode() {
+    let node = andNode()
+    while (keyword('OR')) node = { op: 'or', left: node, right: andNode() }
+    return node
+  }
+  const node = orNode()
+  skip()
+  if (i !== text.length) fail()
+  return node
+}
+
+function evaluate(node, item, names, values) {
+  switch (node.op) {
+    case 'and':
+      return evaluate(node.left, item, names, values) && evaluate(node.right, item, names, values)
+    case 'or':
+      return evaluate(node.left, item, names, values) || evaluate(node.right, item, names, values)
+    case 'missing':
+      return !(item && resolveName(node.name, names) in item)
+    case 'eq':
+    case 'ne': {
+      if (!(node.value in values)) throw new Error('Unknown expression attribute value ' + node.value)
+      const equal = JSON.stringify(item?.[resolveName(node.name, names)]) === JSON.stringify(values[node.value])
+      return node.op === 'eq' ? equal : !equal
+    }
+    default:
+      throw new Error('Unknown condition node ' + node.op)
+  }
+}
+
+function checkCondition(request, item) {
+  if (!request.ConditionExpression) return true
+  return evaluate(parseCondition(request.ConditionExpression), item,
+    request.ExpressionAttributeNames, request.ExpressionAttributeValues)
+}
+
+// Supports the SET-only updates the handlers write: "SET a = :v, #b = :w".
+function applyUpdate(item, request) {
+  const match = /^SET\s+([\s\S]+)$/.exec(request.UpdateExpression ?? '')
+  if (!match) throw new Error('Unsupported update expression: ' + request.UpdateExpression)
+  for (const assignment of match[1].split(',')) {
+    const [left, right] = assignment.split('=').map(part => part.trim())
+    const value = request.ExpressionAttributeValues?.[right]
+    if (!value) throw new Error('Unknown expression attribute value ' + right)
+    item[resolveName(left, request.ExpressionAttributeNames)] = clone(value)
+  }
+}
+
+export function createFakeDb() {
+  const tables = new Map()
+  const table = name => {
+    const found = tables.get(name)
+    if (!found) throw new Error('Unknown table ' + name)
+    return found
+  }
+  const idOf = (target, key) => key[target.keyAttr]?.S
+
+  return {
+    createTable(name, keyAttr) {
+      tables.set(name, { keyAttr, items: new Map() })
+    },
+
+    async getItem({ TableName, Key }) {
+      const target = table(TableName)
+      const item = target.items.get(idOf(target, Key))
+      return { Item: item ? clone(item) : undefined }
+    },
+
+    async putItem(request) {
+      const target = table(request.TableName)
+      const id = request.Item?.[target.keyAttr]?.S
+      if (!id) throw new Error('Put item is missing its key')
+      if (!checkCondition(request, target.items.get(id))) throw conditionalFailed()
+      target.items.set(id, clone(request.Item))
+    },
+
+    async updateItem(request) {
+      const target = table(request.TableName)
+      const id = idOf(target, request.Key)
+      let item = target.items.get(id)
+      // Evaluate before writing: a failed condition must not mutate anything.
+      if (!checkCondition(request, item)) throw conditionalFailed()
+      if (!item) {
+        item = clone(request.Key)
+        target.items.set(id, item)
+      }
+      applyUpdate(item, request)
+    },
+
+    async scan({ TableName, Limit, ExclusiveStartKey }) {
+      const target = table(TableName)
+      const ids = [...target.items.keys()]
+      let start = 0
+      if (ExclusiveStartKey) {
+        start = Math.max(0, ids.indexOf(idOf(target, ExclusiveStartKey)) + 1)
+      }
+      const page = ids.slice(start, Limit ? start + Limit : undefined)
+      const Items = page.map(id => clone(target.items.get(id)))
+      if (page.length && start + page.length < ids.length) {
+        return { Items, LastEvaluatedKey: { [target.keyAttr]: { S: page[page.length - 1] } } }
+      }
+      return { Items }
+    },
+
+    async transactWriteItems({ TransactItems }) {
+      // Every condition is evaluated against current state before any write,
+      // so one failure leaves all tables untouched: all-or-nothing.
+      const steps = TransactItems.map(entry => {
+        if (entry.Put) {
+          const target = table(entry.Put.TableName)
+          const id = entry.Put.Item?.[target.keyAttr]?.S
+          return { kind: 'put', target, id, request: entry.Put }
+        }
+        if (entry.Update) {
+          const target = table(entry.Update.TableName)
+          return { kind: 'update', target, id: idOf(target, entry.Update.Key), request: entry.Update }
+        }
+        throw new Error('Unsupported transaction item')
+      })
+      for (const step of steps) {
+        if (!checkCondition(step.request, step.target.items.get(step.id))) throw conditionalFailed()
+      }
+      for (const step of steps) {
+        if (step.kind === 'put') {
+          step.target.items.set(step.id, clone(step.request.Item))
+        } else {
+          let item = step.target.items.get(step.id)
+          if (!item) {
+            item = clone(step.request.Key)
+            step.target.items.set(step.id, item)
+          }
+          applyUpdate(item, step.request)
+        }
+      }
+    },
+  }
+}

@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: RazaaiRelay private volunteer pickup pilot
+Description: RazaaiRelay volunteer pickups and coordinator relief missions
 Rules:
   SydneyOnly:
     Assertions:
@@ -13,11 +13,25 @@ Resources:
         - razaai-pickups-${Suffix}
         - Suffix: !Select [2, !Split ['/', !Ref 'AWS::StackId']]
       BillingMode: PAY_PER_REQUEST
-      OnDemandThroughput: { MaxReadRequestUnits: 20, MaxWriteRequestUnits: 5 }
+      # Mission create/approve run as transactions of up to four writes, and
+      # transaction writes count double, so the per-request cap must allow them.
+      OnDemandThroughput: { MaxReadRequestUnits: 20, MaxWriteRequestUnits: 20 }
       AttributeDefinitions:
         - { AttributeName: bundleId, AttributeType: S }
       KeySchema:
         - { AttributeName: bundleId, KeyType: HASH }
+  Missions:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub
+        - razaai-missions-${Suffix}
+        - Suffix: !Select [2, !Split ['/', !Ref 'AWS::StackId']]
+      BillingMode: PAY_PER_REQUEST
+      OnDemandThroughput: { MaxReadRequestUnits: 20, MaxWriteRequestUnits: 20 }
+      AttributeDefinitions:
+        - { AttributeName: missionId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: missionId, KeyType: HASH }
   Pool:
     Type: AWS::Cognito::UserPool
     Properties:
@@ -58,6 +72,16 @@ Resources:
       IdTokenValidity: 15
       RefreshTokenValidity: 1
       TokenValidityUnits: { AccessToken: minutes, IdToken: minutes, RefreshToken: days }
+  # Coordinator role: membership of this group is the only way to reach the
+  # mission routes. The Lambda reads the signed cognito:groups claim, so the
+  # frontend cannot grant it.
+  Coordinators:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      UserPoolId: !Ref Pool
+      GroupName: coordinators
+      Description: Create and approve relief missions
+      Precedence: 10
   Logs:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -76,9 +100,14 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
+              # TransactWriteItems is authorized through the per-item actions
+              # (PutItem/UpdateItem), so no separate transaction action exists.
               - Effect: Allow
                 Action: [dynamodb:GetItem, dynamodb:UpdateItem]
                 Resource: !GetAtt Bundles.Arn
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Scan]
+                Resource: !GetAtt Missions.Arn
               - Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !GetAtt Logs.Arn
@@ -96,6 +125,8 @@ Resources:
         Variables:
           TABLE: !Ref Bundles
           CLIENT_ID: !Ref Client
+          MISSIONS_TABLE: !Ref Missions
+          COORDINATOR_GROUP: coordinators
   Api:
     Type: AWS::ApiGatewayV2::Api
     Properties:
@@ -104,7 +135,8 @@ Resources:
       CorsConfiguration:
         AllowOrigins: ['http://localhost:5173']
         AllowMethods: [GET, POST]
-        AllowHeaders: [authorization]
+        # missionRequest posts JSON, so content-type must survive preflight.
+        AllowHeaders: [authorization, content-type]
   Stage:
     Type: AWS::ApiGatewayV2::Stage
     Properties:
@@ -148,6 +180,33 @@ Resources:
       AuthorizationType: JWT
       AuthorizationScopes: [openid]
       AuthorizerId: !Ref Auth
+  MissionListRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /missions
+      Target: !Sub integrations/${Integration}
+      AuthorizationType: JWT
+      AuthorizationScopes: [openid]
+      AuthorizerId: !Ref Auth
+  MissionCreateRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /missions
+      Target: !Sub integrations/${Integration}
+      AuthorizationType: JWT
+      AuthorizationScopes: [openid]
+      AuthorizerId: !Ref Auth
+  MissionApproveRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: 'POST /missions/{missionId}/approve'
+      Target: !Sub integrations/${Integration}
+      AuthorizationType: JWT
+      AuthorizationScopes: [openid]
+      AuthorizerId: !Ref Auth
   InvokeList:
     Type: AWS::Lambda::Permission
     Properties:
@@ -162,9 +221,32 @@ Resources:
       Principal: apigateway.amazonaws.com
       Action: lambda:InvokeFunction
       SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/$default/POST/pickups/*/claim
+  InvokeMissionList:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Handler
+      Principal: apigateway.amazonaws.com
+      Action: lambda:InvokeFunction
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/$default/GET/missions
+  InvokeMissionCreate:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Handler
+      Principal: apigateway.amazonaws.com
+      Action: lambda:InvokeFunction
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/$default/POST/missions
+  InvokeMissionApprove:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Handler
+      Principal: apigateway.amazonaws.com
+      Action: lambda:InvokeFunction
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/$default/POST/missions/*/approve
 Outputs:
   TableName: { Value: !Ref Bundles }
+  MissionsTableName: { Value: !Ref Missions }
   UserPoolId: { Value: !Ref Pool }
+  CoordinatorGroupName: { Value: !Ref Coordinators }
   ApiUrl: { Value: !GetAtt Api.ApiEndpoint }
   ClientId: { Value: !Ref Client }
   LoginUrl: { Value: !Sub 'https://${Login}.auth.${AWS::Region}.amazoncognito.com' }

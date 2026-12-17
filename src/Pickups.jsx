@@ -69,7 +69,9 @@ export function Pickups() {
         <div className="row" key={task.taskId}>
           <span>{task.taskId} / {task.bundleId} &middot; {task.blankets} blankets</span>
           {task.state === 'AVAILABLE'
-            ? <button disabled={busy} onClick={() => refresh(task.taskId)}>Claim bundle</button>
+            ? (task.missionState === 'DRAFT'
+              ? <b>Pending mission approval</b>
+              : <button disabled={busy} onClick={() => refresh(task.taskId)}>Claim bundle</button>)
             : <b>{task.state === 'PICKED_UP' ? 'Picked up' : task.mine ? 'Claimed by you' : 'Claimed'}</b>}
         </div>)}
     </article>)}

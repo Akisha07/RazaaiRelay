@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { inventory, sites, initialPlan, total, revise } from './plan'
 import { fetchWeather, formatIstTimestamp } from './weather'
 import { WeatherSection } from './WeatherSection'
+import { AssessmentSection } from './AssessmentSection'
 import { Icon, Winter } from './Art'
 import './App.css'
 
@@ -148,6 +149,7 @@ function App() {
       </section>
       <p className="note"><Icon name="lock" size={16}/>Picked-up blankets are included in allocations and locked to their location.</p>
 
+      <AssessmentSection forecasts={weather.status === 'ready' ? weather.data.locations : []} />
       <WeatherSection weather={weather} onRefresh={handleRefreshWeather} />
     </main>
     <dialog ref={dialog} aria-labelledby="update">

@@ -1,0 +1,21 @@
+.assessment {margin-top:20px;font-size:14px}
+.assessment p {color:var(--muted);margin-top:5px}
+.assessment article {display:grid;grid-template-columns:1.4fr 1fr 2fr auto;gap:18px;align-items:center;padding:18px 25px;border-top:1px solid var(--line);line-height:1.5}
+.assessment h3 {font-size:16px;margin:0}
+.assessment small {font-size:13px;margin-top:3px}
+.assessment .pill {margin-top:7px;font-size:12px;padding:3px 10px}
+.assessment form {display:grid;gap:14px;margin-top:20px}
+.assessment form small {margin-top:-9px}
+.assessment label {font-weight:600;min-width:0}
+.assessment input,.assessment select {display:block;width:100%;min-width:0;margin-top:5px;padding:9px;border:1px solid #bccfd4;border-radius:8px;background:white;color:inherit;font:inherit;font-weight:400}
+.age-fields {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.assessment [role=alert] {color:#a33520}
+@media(max-width:900px){
+  .assessment article {grid-template-columns:1fr 1fr}
+  .assessment article button {justify-self:start}
+}
+@media(max-width:540px){
+  .assessment article {grid-template-columns:1fr;padding:16px;gap:12px}
+  .assessment article>div:nth-child(2) {display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+  .assessment dialog {padding:18px}
+}

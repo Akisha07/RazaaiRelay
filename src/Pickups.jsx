@@ -64,14 +64,14 @@ export function Pickups() {
     <p role="status">{!configured ? 'AWS connection inactive. Configure the pilot at localhost:5173.' :
       busy ? 'Contacting pickup service...' : status || (!token && 'Invite-only pilot. Sign in in a separate tab to keep unsaved local edits.')}</p>
     {data?.collectionPoints.map(point => <article key={point.id}>
-      <div className="row"><b>{point.name}</b><span className="pill">{point.available} blankets available</span></div>
+      <div className="row"><b>{point.name}</b><span className="pill">{point.available} blankets claimable</span></div>
       {data.pickups.filter(task => task.pointId === point.id).map(task =>
         <div className="row" key={task.taskId}>
           <span>{task.taskId} / {task.bundleId} &middot; {task.blankets} blankets</span>
           {task.state === 'AVAILABLE'
-            ? (task.missionState === 'DRAFT'
-              ? <b>Pending mission approval</b>
-              : <button disabled={busy} onClick={() => refresh(task.taskId)}>Claim bundle</button>)
+            ? (task.missionState === 'APPROVED'
+              ? <button disabled={busy} onClick={() => refresh(task.taskId)}>Claim bundle</button>
+              : <b>{task.missionState === 'DRAFT' ? 'Pending mission approval' : 'Unassigned inventory'}</b>)
             : <b>{task.state === 'PICKED_UP' ? 'Picked up' : task.mine ? 'Claimed by you' : 'Claimed'}</b>}
         </div>)}
     </article>)}

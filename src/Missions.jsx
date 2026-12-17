@@ -8,10 +8,10 @@ function taskLabel(option, inventory) {
   return option.taskId + ' · ' + option.blankets + ' blankets · ' + (point ? point.name : option.pointId)
 }
 
-function missionTaskLabel(task) {
+function missionTaskLabel(task, phase) {
   if (task.state === 'PICKED_UP') return 'Picked up' + (task.owner ? ' · ' + task.owner : '')
   if (task.state === 'CLAIMED') return 'Claimed' + (task.owner ? ' · ' + task.owner : '')
-  return 'Awaiting volunteer'
+  return phase === 'APPROVED' ? 'Awaiting volunteer' : 'Pending mission approval'
 }
 
 export function Missions() {
@@ -176,7 +176,7 @@ export function Missions() {
                 <input type="checkbox" disabled={!committable} checked={draft.tasks.includes(option.taskId)}
                   onChange={() => toggleTask(option.taskId)}/>
                 {taskLabel(option, inventory)}
-                {!committable && <small>{option.missionState === 'DRAFT' ? 'reserved' : option.state.toLowerCase()}</small>}
+                {!committable && <small>{option.missionState === 'DRAFT' ? 'reserved' : option.state === 'AVAILABLE' ? 'approved' : option.state.toLowerCase()}</small>}
               </label>
             })}
           </div>
@@ -205,7 +205,7 @@ export function Missions() {
           </div>
           {mission.tasks.map(task => <div className="row task" key={task.taskId}>
             <span>{task.taskId} / {task.bundleId} · {task.blankets} blankets</span>
-            <b>{missionTaskLabel(task)}</b>
+            <b>{missionTaskLabel(task, mission.state)}</b>
           </div>)}
         </article>)}
       </div>

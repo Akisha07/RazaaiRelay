@@ -169,7 +169,7 @@ test('coordinator creates a draft mission and only approval releases its tasks',
 
   // The draft reserves exactly its bundles: volunteers see them but cannot claim.
   const during = JSON.parse((await run(asVolunteer(list))).body)
-  assert.deepEqual(during.collectionPoints.map(point => point.available), [0, 8])
+  assert.deepEqual(during.collectionPoints.map(point => point.available), [0, 0])
   assert.equal(during.pickups[0].missionState, 'DRAFT')
   const blocked = await run(asVolunteer(claim))
   assert.equal(blocked.statusCode, 409)
@@ -183,7 +183,7 @@ test('coordinator creates a draft mission and only approval releases its tasks',
 
   // Approval hands the tasks back to volunteers as claimable stock.
   const after = JSON.parse((await run(asVolunteer(list))).body)
-  assert.deepEqual(after.collectionPoints.map(point => point.available), [10, 8])
+  assert.deepEqual(after.collectionPoints.map(point => point.available), [10, 0])
   assert.equal(after.pickups[0].missionState, 'APPROVED')
   const claimed = await run(asVolunteer(claim))
   assert.equal(claimed.statusCode, 200)
@@ -191,7 +191,7 @@ test('coordinator creates a draft mission and only approval releases its tasks',
 })
 
 test('mission creation fails when inventory cannot cover the commitment', async t => {
-  const { run } = await fixture(t, undefined, false)
+  const { run, db } = await fixture(t, undefined, false)
   // Selected tasks must cover the blanket requirement.
   const short = await run(createMission('Depot', 12, ['pick-001', 'pick-002']))
   assert.equal(short.statusCode, 400)
@@ -199,7 +199,9 @@ test('mission creation fails when inventory cannot cover the commitment', async 
   const beyondStock = await run(createMission('Depot', 25, ['pick-001', 'pick-002', 'pick-003']))
   assert.equal(beyondStock.statusCode, 400)
   // A claimed bundle cannot be promised to a mission.
-  await run(asVolunteer(claim))
+  await db.putItem({ TableName: bundlesTable, Item: {
+    ...seedItem(tasks[0]), state: { S: 'CLAIMED' }, owner: { S: 'alice' },
+  } })
   const claimed = await run(createMission('Depot', 6, ['pick-001']))
   assert.equal(claimed.statusCode, 409)
   // Malformed requests are rejected before any write.
@@ -217,7 +219,7 @@ test('mission creation fails when inventory cannot cover the commitment', async 
   // Nothing was reserved or created by the failed attempts: only the
   // volunteer's own claim moved stock.
   const pickups = JSON.parse((await run(asVolunteer(list))).body)
-  assert.deepEqual(pickups.collectionPoints.map(point => point.available), [4, 8])
+  assert.deepEqual(pickups.collectionPoints.map(point => point.available), [0, 0])
   assert.equal(pickups.pickups.every(task => task.missionState === null), true)
   const missions = JSON.parse((await run(asCoordinator(missionList))).body)
   assert.equal(missions.missions.length, 0)
@@ -271,14 +273,21 @@ test('volunteers claim an approved mission through the existing pickup route', a
 })
 
 test('existing claims and picked-up bundles are protected from missions', async t => {
-  const { run, db } = await fixture(t, undefined, false)
-  // A volunteer claims first; a later mission cannot take that bundle.
-  assert.equal((await run(asVolunteer(claim))).statusCode, 200)
+  const items = tasks.map(seedItem)
+  items[0].state.S = 'CLAIMED'
+  items[0].owner = { S: 'alice' }
+  const { run, db } = await fixture(t, items, false)
+  const retry = await run(asVolunteer(claim))
+  assert.equal(retry.statusCode, 200)
+  assert.equal(JSON.parse(retry.body).replay, true)
+  assert.equal((await run(event('bob', claim))).statusCode, 409)
+  const stored = await db.getItem({ TableName: bundlesTable, Key: { bundleId: items[0].bundleId } })
+  assert.deepEqual(stored.Item, items[0])
   const attempt = await run(createMission('Depot', 6, ['pick-001']))
   assert.equal(attempt.statusCode, 409)
   const pickups = JSON.parse((await run(asVolunteer(list))).body)
   assert.equal(pickups.pickups[0].state, 'CLAIMED')
-  assert.equal(pickups.collectionPoints[0].available, 4)
+  assert.equal(pickups.collectionPoints[0].available, 0)
   const missions = JSON.parse((await run(asCoordinator(missionList))).body)
   assert.equal(missions.missions.length, 0)
 
@@ -328,7 +337,7 @@ test('mission progress reports claims, pickups and stock from the backend', asyn
 
   let view = JSON.parse((await run(asCoordinator(missionList))).body)
   assert.deepEqual(view.missions[0].progress,
-    { total: 2, available: 2, claimed: 0, pickedUp: 0, committed: 10 })
+    { total: 2, available: 0, claimed: 0, pickedUp: 0, committed: 10 })
   assert.equal(view.options.length, 3)
   assert.equal(view.options.find(option => option.taskId === 'pick-001').missionState, 'DRAFT')
   assert.equal((await run(asCoordinator(missionApprove, { missionId: mission.missionId }))).statusCode, 200)
@@ -365,5 +374,45 @@ test('mission progress reports claims, pickups and stock from the backend', asyn
   // The volunteer view agrees with the coordinator view.
   const pickups = JSON.parse((await run(asVolunteer(list))).body)
   assert.equal(pickups.collectionPoints[0].available, 0)
-  assert.equal(pickups.collectionPoints[1].available, 8)
+  assert.equal(pickups.collectionPoints[1].available, 0)
+})
+
+function cancelled(...codes) {
+  return Object.assign(new Error('Transaction cancelled'), {
+    name: 'TransactionCanceledException',
+    CancellationReasons: codes.map(Code => ({ Code })),
+  })
+}
+
+test('transaction cancellation identifies inventory and mission state conflicts independently', async t => {
+  const { run, db } = await fixture(t)
+  const create = createMission('Depot', 6, ['pick-001'])
+  const transact = db.transactWriteItems
+  db.transactWriteItems = async () => { throw cancelled('None', 'ConditionalCheckFailed') }
+  assert.equal((await run(create)).statusCode, 409)
+  db.transactWriteItems = transact
+  const { missionId } = JSON.parse((await run(create)).body)
+  const approve = asCoordinator(missionApprove, { missionId })
+  db.transactWriteItems = async () => { throw cancelled('ConditionalCheckFailed', 'None') }
+  assert.equal((await run(approve)).statusCode, 409)
+  assert.equal((await run(asVolunteer(claim))).statusCode, 409)
+  db.transactWriteItems = transact
+  assert.equal((await run(approve)).statusCode, 200)
+  assert.equal(JSON.parse((await run(approve)).body).replay, true)
+})
+
+test('both transactions fail closed for non-conditional and ambiguous errors', async t => {
+  const { run, db } = await fixture(t)
+  const { missionId } = JSON.parse((await run(createMission('Depot', 6, ['pick-001']))).body)
+  const requests = [createMission('Other', 4, ['pick-002']), asCoordinator(missionApprove, { missionId })]
+  for (const error of [
+    { name: 'AccessDeniedException' }, { name: 'ThrottlingException' }, { name: 'ValidationException' },
+    { name: 'TransactionCanceledException' }, cancelled('None', 'ProvisionedThroughputExceeded'),
+    cancelled('ValidationError', 'None'), cancelled('ConditionalCheckFailed', 'ThrottlingError'),
+  ]) {
+    let calls = 0
+    db.transactWriteItems = async () => { calls++; throw error }
+    for (const request of requests) assert.equal((await run(request)).statusCode, 503)
+    assert.equal(calls, 2)
+  }
 })

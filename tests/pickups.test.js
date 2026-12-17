@@ -1,3 +1,4 @@
+import { createFakeDb } from './fakeDynamo.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -17,29 +18,19 @@ function event(sub, routeKey = claim, taskId = 'pick-001') {
   return { routeKey, pathParameters: { taskId }, requestContext: { authorizer: { jwt: { claims } } } }
 }
 
-function memory(items) {
-  const find = key => items.find(item => item.bundleId.S === key.bundleId.S)
-  return {
-    async getItem({ Key }) { return { Item: find(Key) } },
-    async updateItem({ Key, ExpressionAttributeValues: values }) {
-      const item = find(Key)
-      if (item?.state.S !== values[':available'].S || item.owner ||
-          item.taskId.S !== values[':task'].S || item.pointId.S !== values[':point'].S ||
-          item.blankets.N !== values[':count'].N) {
-        const error = new Error()
-        error.name = 'ConditionalCheckFailedException'
-        throw error
-      }
-      item.state = values[':claimed']
-      item.owner = values[':volunteer']
-    },
-  }
+function approvedItem(task) {
+  return { ...seedItem(task), missionId: { S: 'mission-test' }, missionState: { S: 'APPROVED' } }
 }
 
 // Optional second pass with real SDK serialization and DynamoDB expression parsing.
 // Explicit loopback endpoint and dummy credentials prevent any AWS fallback.
-async function fixture(t, items = tasks.map(seedItem)) {
-  if (!env.PICKUP_TEST_MODULES) return createHandler(memory(items), table, client)
+async function fixture(t, items = tasks.map(approvedItem)) {
+  if (!env.PICKUP_TEST_MODULES) {
+    const db = createFakeDb()
+    db.createTable(table, 'bundleId')
+    for (const Item of items) await db.putItem({ TableName: table, Item })
+    return createHandler(db, table, client)
+  }
   const load = createRequire(resolve(env.PICKUP_TEST_MODULES, 'package.json'))
   const server = load('dynalite')({ createTableMs: 0 })
   await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok))
@@ -99,7 +90,7 @@ test('concurrent duplicates and later retry are idempotent', async t => {
 })
 
 test('picked-up bundles cannot be reclaimed even by original volunteer', async t => {
-  const items = tasks.map(seedItem)
+  const items = tasks.map(approvedItem)
   items[0].state.S = 'PICKED_UP'
   items[0].owner = { S: 'alice' }
   const run = await fixture(t, items)
@@ -129,4 +120,26 @@ test('inconsistent catalog and missing stock fail closed', async t => {
   assert.equal((await run(event('alice'))).statusCode, 503)
   assert.equal((await run(event('alice', claim, 'pick-002'))).statusCode, 503)
   assert.equal((await run(event('alice', list))).statusCode, 503)
+})
+
+test('unassigned and draft stock stays visible but only approved stock is claimable', async t => {
+  const draft = approvedItem(tasks[1])
+  draft.missionState.S = 'DRAFT'
+  const run = await fixture(t, [seedItem(tasks[0]), draft, approvedItem(tasks[2])])
+  const before = await run(event('alice', list))
+  const data = JSON.parse(before.body)
+  assert.deepEqual(data.collectionPoints.map(p => p.available), [0, 8])
+  assert.deepEqual(data.pickups.map(p => p.missionState), [null, 'DRAFT', 'APPROVED'])
+  for (const taskId of ['pick-001', 'pick-002']) {
+    assert.equal((await run(event('alice', claim, taskId))).statusCode, 409)
+  }
+  assert.deepEqual(await run(event('alice', list)), before)
+  assert.equal((await run(event('alice', claim, 'pick-003'))).statusCode, 200)
+})
+
+test('an approved phase alone cannot authorize a claim without a mission ID', async t => {
+  const item = approvedItem(tasks[0])
+  delete item.missionId
+  const run = await fixture(t, [item])
+  assert.equal((await run(event('alice'))).statusCode, 503)
 })

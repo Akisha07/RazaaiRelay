@@ -57,6 +57,21 @@ function parseCondition(text) {
       expect(')')
       return { op: 'missing', name: argument }
     }
+    if (keyword('attribute_type')) {
+      expect('(')
+      const attribute = name()
+      expect(',')
+      const type = name()
+      expect(')')
+      return { op: 'type', name: attribute, type }
+    }
+    if (keyword('size')) {
+      expect('(')
+      const attribute = name()
+      expect(')')
+      expect('>')
+      return { op: 'sizeAbove', name: attribute, value: name() }
+    }
     const attribute = name()
     skip()
     let op
@@ -87,6 +102,10 @@ function evaluate(node, item, names, values) {
       return evaluate(node.left, item, names, values) && evaluate(node.right, item, names, values)
     case 'or':
       return evaluate(node.left, item, names, values) || evaluate(node.right, item, names, values)
+    case 'type':
+      return item?.[resolveName(node.name, names)]?.[values[node.type].S] !== undefined
+    case 'sizeAbove':
+      return item?.[resolveName(node.name, names)]?.S?.length > Number(values[node.value].N)
     case 'missing':
       return !(item && resolveName(node.name, names) in item)
     case 'eq':
@@ -189,8 +208,13 @@ export function createFakeDb() {
         }
         throw new Error('Unsupported transaction item')
       })
-      for (const step of steps) {
-        if (!checkCondition(step.request, step.target.items.get(step.id))) throw conditionalFailed()
+      const reasons = steps.map(step => ({
+        Code: checkCondition(step.request, step.target.items.get(step.id)) ? 'None' : 'ConditionalCheckFailed',
+      }))
+      if (reasons.some(reason => reason.Code !== 'None')) {
+        throw Object.assign(new Error('Transaction cancelled'), {
+          name: 'TransactionCanceledException', CancellationReasons: reasons,
+        })
       }
       for (const step of steps) {
         if (step.kind === 'put') {

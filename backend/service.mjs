@@ -12,6 +12,16 @@ function reply(statusCode, data) {
   }
 }
 
+// Only a confirmed condition failure is safe to present as a state change.
+// Missing reasons or mixed service/validation errors retain the 503 path.
+function conditionalConflict(error) {
+  if (error.name === 'ConditionalCheckFailedException') return true
+  const reasons = error.CancellationReasons
+  return error.name === 'TransactionCanceledException' && Array.isArray(reasons) &&
+    reasons.some(reason => reason?.Code === 'ConditionalCheckFailed') &&
+    reasons.every(reason => ['None', 'ConditionalCheckFailed'].includes(reason?.Code))
+}
+
 function jsonBody(event) {
   if (!event.body) return { error: 'A JSON body is required.' }
   let raw = event.body
@@ -38,7 +48,7 @@ function checkItem(task, item) {
       item.pointId?.S !== task.pointId || item.blankets?.N !== String(task.blankets) ||
       !BUNDLE_STATES.includes(state) ||
       (state === 'AVAILABLE' && item.owner) || (state === 'CLAIMED' && !item.owner?.S) ||
-      Boolean(mission) !== Boolean(phase) || (phase && !MISSION_STATES.includes(phase)) ||
+      ((item.missionId || item.missionState) && (!mission || !MISSION_STATES.includes(phase))) ||
       (phase === 'DRAFT' && state !== 'AVAILABLE')) {
     throw new Error('Missing or inconsistent inventory')
   }
@@ -102,7 +112,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       tasks: view,
       progress: {
         total: view.length,
-        available: view.filter(task => task.state === 'AVAILABLE').length,
+        available: state === 'APPROVED' ? view.filter(task => task.state === 'AVAILABLE').length : 0,
         claimed: view.filter(task => task.state === 'CLAIMED' || task.state === 'PICKED_UP').length,
         pickedUp: view.filter(task => task.state === 'PICKED_UP').length,
         committed: view.reduce((sum, task) => sum + task.blankets, 0),
@@ -203,10 +213,8 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         }))
         const collectionPoints = points.map(point => ({
           ...point,
-          // Draft-reserved bundles are promised to a pending mission, so
-          // volunteers cannot claim them yet.
           available: pickups.filter(p => p.pointId === point.id && p.state === 'AVAILABLE' &&
-            p.missionState !== 'DRAFT').reduce((sum, p) => sum + p.blankets, 0),
+            p.missionState === 'APPROVED').reduce((sum, p) => sum + p.blankets, 0),
         }))
         return reply(200, { collectionPoints, pickups })
       }
@@ -216,21 +224,20 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         const task = tasks.find(t => t.taskId === event.pathParameters?.taskId)
         if (!task) return reply(404, { message: 'Unknown pickup task.' })
 
-        // One atomic write owns both the task and its indivisible bundle. No
-        // counter to decrement. The mission phase condition stops a claim from
-        // landing on a bundle a coordinator has reserved but not yet approved.
+        // Approval writes the phase and mission assignment atomically with the
+        // mission. Require both on the same item at the instant of claim.
         const claimed = replay => reply(200, { ...task, state: 'CLAIMED', mine: true, replay })
         try {
           await db.updateItem({
             ...key(task),
             UpdateExpression: 'SET #state = :claimed, #owner = :volunteer',
-            ConditionExpression: '#state = :available AND attribute_not_exists(#owner) AND taskId = :task AND pointId = :point AND blankets = :count AND (attribute_not_exists(#phase) OR #phase <> :draft)',
-            ExpressionAttributeNames: { '#state': 'state', '#owner': 'owner', '#phase': 'missionState' },
+            ConditionExpression: '#state = :available AND attribute_not_exists(#owner) AND taskId = :task AND pointId = :point AND blankets = :count AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero',
+            ExpressionAttributeNames: { '#state': 'state', '#owner': 'owner', '#phase': 'missionState', '#mission': 'missionId' },
             ExpressionAttributeValues: {
               ':available': { S: 'AVAILABLE' }, ':claimed': { S: 'CLAIMED' },
               ':volunteer': { S: subject }, ':task': { S: task.taskId },
               ':point': { S: task.pointId }, ':count': { N: String(task.blankets) },
-              ':draft': { S: 'DRAFT' },
+              ':approved': { S: 'APPROVED' }, ':string': { S: 'S' }, ':zero': { N: '0' },
             },
           })
           return claimed(false)
@@ -242,6 +249,10 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             return reply(409, { message: 'This bundle is reserved for a mission awaiting coordinator approval.' })
           }
           if (state === 'PICKED_UP') return reply(409, { message: 'This bundle was already picked up.' })
+          if (state === 'AVAILABLE' && !item.missionId) {
+            return reply(409, { message: 'This inventory is not assigned to an approved mission.' })
+          }
+          // Older pilot claims lack mission fields. Replay ownership without writing.
           if (state !== 'CLAIMED') throw error
           if (item.owner.S === subject) return claimed(true)
           return reply(409, { message: 'Another volunteer already claimed this bundle.' })
@@ -353,7 +364,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             ],
           })
         } catch (error) {
-          if (error.name === 'ConditionalCheckFailedException') {
+          if (conditionalConflict(error)) {
             return reply(409, { message: 'Inventory changed while creating this mission. Review and retry.' })
           }
           throw error
@@ -427,7 +438,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             ],
           })
         } catch (error) {
-          if (error.name === 'ConditionalCheckFailedException') {
+          if (conditionalConflict(error)) {
             return reply(409, { message: 'Mission changed while approving. Refresh and review.' })
           }
           throw error

@@ -23,8 +23,8 @@ Pickup claims never edit shelter demand, plans or field assessments.
 
 | Authenticated HTTP route | Behavior |
 | --- | --- |
-| GET /pickups | Returns collectionPoints with claimable blanket counts and pickups with taskId, bundleId, pointId, blankets, state, missionState and mine. Bundles reserved by a draft mission are excluded from available counts. |
-| POST /pickups/{taskId}/claim | Empty body. Returns 200 with replay false for the winner or true for that same user's retry. A different owner, a draft-mission reservation or PICKED_UP returns 409. |
+| GET /pickups | Returns collectionPoints with claimable blanket counts and pickups with taskId, bundleId, pointId, blankets, state, missionState and mine. Only unclaimed approved assignments count as available. Unassigned inventory and draft reservations remain visible. |
+| POST /pickups/{taskId}/claim | Empty body. Returns 200 with replay false for the winner or true for that same user's retry. Unassigned inventory, a draft reservation, a different owner or PICKED_UP returns 409. |
 
 ### Coordinator role
 
@@ -70,9 +70,12 @@ secret. The SPA uses OAuth code + S256 PKCE and one-time state. Only the pending
 verifier and state use session storage. The access token stays in memory for the page
 lifetime and expires in 15 minutes. Sign in again after expiry or reload.
 
-Only AVAILABLE without an owner can transition to CLAIMED, and never while the
-bundle is reserved by a draft mission, so mission tasks become claimable only
-after approval. A single conditional update
+A new claim requires AVAILABLE, no owner, a nonempty string missionId and
+missionState APPROVED on the bundle. Approval stores that phase atomically with
+the mission. Existing pilot claims without mission fields remain owned. Their
+owner can replay the claim without writing. No migration or reset is required.
+Conditional transaction cancellations return 409. Unknown, mixed, throttling,
+permission and validation failures return 503. A single conditional claim update
 checks task, point and count too. A failed condition triggers a strongly consistent
 read for replay/conflict classification. No read-before-write lock or separate stock
 counter is required. Different tasks can be claimed by the same volunteer. No release,
@@ -195,29 +198,20 @@ React state. Do not expose the dev server publicly.
 
 1. From another shell, send GET /pickups and POST /pickups/pick-001/claim without
    authorization to the ApiUrl. Expect 401 or 403 on both. Stop if either succeeds.
-2. Use two isolated browser profiles signed in as different invited volunteers.
-   Open Volunteer pickups in both before either claims. Verify 10 available at
-   Maple Community Hall and 8 at Cedar Depot on a new table.
-3. Claim bundle-001 in both profiles without refreshing the second. Check the Network
-   panel for one 200 and one 409. Refresh both. Maple has 4 left, Cedar still has 8.
-   Only the winner sees Claimed by you. Neither response exposes the other subject.
-4. In the winner's browser use the Network panel's resend request feature on the
-   original POST while the token is valid. Expect 200 and replay true. Refresh and
-   confirm Maple stays at 4. Do not export the authenticated request.
-5. Rerun the seed command and refresh. The claim must persist. Check that the
-   dashboard's Plan-Drift Guard still revises 40/30/30 to 20/40/40 locally.
-6. With a volunteer token, GET /missions on the ApiUrl: expect 403. Without any
-   token expect 401 on the same path. Stop if either returns mission data.
-7. Signed in as the coordinator, open Relief missions. Confirm free stock of 10
-   at Maple and 8 at Cedar, then create a draft mission for pick-001 and pick-002
-   with requirement 10. Maple must show 10 draft and 0 free, and the volunteer tab
-   must show Pending mission approval with no claim button for those bundles.
-8. Approve the mission, then claim pick-001 from the volunteer tab as before.
-   Expect one 200, coordinator progress of claims 1/2 naming the claiming subject,
-   and the volunteer view back to 4 available at Maple and 8 at Cedar.
-9. As the coordinator, try a second mission containing pick-001: expect 409
-   already committed. Re-approve the first mission: expect 200 with replay true
-   and state Approved, never a downgrade.
+2. Inspect existing stock first. Preserve all old claims. Use only free test
+   bundles authorized for this check. If none remain, stop without resetting data.
+   On fresh inventory Maple has 10 free blankets and Cedar has 8, with zero
+   claimable at either point. A volunteer must get 403 on all mission routes.
+3. For example, if pick-001 and pick-002 are free, confirm an unassigned claim
+   returns 409. As coordinator create a draft for both with requirement 10.
+   Verify 10 reserved at Maple, no claim button and 409 on a direct claim.
+4. Approve the mission. Re-approval returns 200 with replay true. Refresh two
+   volunteer profiles. Maple now has 10 claimable blankets. Unassigned Cedar
+   inventory still contributes zero claimable blankets.
+5. Race both volunteers on pick-001. Expect one 200 and one 409. Replay the
+   winner's request and expect 200 with replay true. Refresh to confirm 4
+   claimable blankets at Maple and coordinator progress of one claim out of two.
+   Neither volunteer response should expose the other volunteer's subject.
 
 ## Cost and cleanup
 

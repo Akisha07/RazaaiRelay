@@ -74,7 +74,7 @@ test('new evidence, atomic revision, local rebooking, owner-only issue and hando
   const { claimId } = await act('claim', { assignmentId })
   const problem = { assignmentId, claimId, reason: 'Delayed' }
   await assert.rejects(act('problem', problem), /409/)
-  await act('complete', { assignmentId, claimId })
+  await act('complete', { assignmentId, claimId, missionId: offer.missionId, bundleId: offer.bundleId, collectionMethod: 'QR_SCANNED' })
   await assert.rejects(act('problem', problem, 'bob'), /409/)
   await assert.rejects(act('problem', { ...problem, claimId: 'stale' }), /409/)
   await act('problem', problem)

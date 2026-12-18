@@ -10,7 +10,7 @@ export function useOperations({ role, token, data: initial, onExpired }) {
 
   // Re-read after every mutation, including conflicts and uncertain outcomes.
   // Never retry a write automatically or reuse a reviewed package selection.
-  async function refresh(write, success, action) {
+  async function refresh(write, success, action, onLocationError) {
     if (busy) return
     setBusy(true)
     let notice = ''
@@ -21,7 +21,12 @@ export function useOperations({ role, token, data: initial, onExpired }) {
           notice = success
         } catch (error) {
           if ([401, 403].includes(error.status)) throw error
-          notice = error.status === 409
+          if (action === 'arrive' && error.status === 422) {
+            const { distance, accuracy, radius } = error.data ?? {}
+            notice = 'Location check not accepted. ' + (Number.isFinite(distance)
+              ? distance + ' m away · accuracy ±' + accuracy + ' m · radius ' + radius + ' m. ' : '') + error.message
+            onLocationError?.(notice)
+          } else notice = error.status === 409
             ? coordinator ? 'Supplies or mission status changed. Review the latest inventory and progress.'
               : action === 'claim' ? 'Claim unavailable. Another volunteer may have claimed this bag or the assignment changed. Check available pickups.'
               : 'This pickup changed. Review the refreshed list before taking another action.'

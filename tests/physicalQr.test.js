@@ -214,6 +214,7 @@ test('Acceptance 1-9: verified drift reallocation, protected custody, persistent
 
   // Step 8: Collect, verify old label code fails, arrive & deliver with updated Site B code succeed
   await f.send('POST /pickups/{taskId}/complete', {
+    bundleId: bagUpdated.bundleId, collectionMethod: 'QR_SCANNED', missionId: bagUpdated.missionId,
     assignmentId: bagUpdated.assignmentId,
     claimId: claimA.claimId,
   }, { taskId: 'demo26-pick-D4B' }, 'vol-a')
@@ -376,14 +377,20 @@ test('Build C: configurable Mumbai field demo validates labels, persists safely,
 
   // Complete collection -> arrive -> handoff at Site B; reject retired Worli code
   const claimCustom = await f.send('POST /pickups/{taskId}/claim', { assignmentId: customBag.assignmentId }, { taskId: customBag.taskId }, 'mumbai-vol')
-  await f.send('POST /pickups/{taskId}/complete', { assignmentId: customBag.assignmentId, claimId: claimCustom.claimId }, { taskId: customBag.taskId }, 'mumbai-vol')
+  await f.send('POST /pickups/{taskId}/complete', { bundleId: customBag.bundleId, missionId: customBag.missionId, collectionMethod: 'QR_SCANNED', assignmentId: customBag.assignmentId, claimId: claimCustom.claimId }, { taskId: customBag.taskId }, 'mumbai-vol')
   const staleDeliver = await f.call('POST /pickups/{taskId}/deliver', JSON.stringify({
     assignmentId: customBag.assignmentId, claimId: claimCustom.claimId, labelCode: worliCode,
   }), { taskId: customBag.taskId }, 'mumbai-vol')
   assert.equal(staleDeliver.statusCode, 409)
-  await f.send('POST /pickups/{taskId}/arrive', {
+  const report = {
     assignmentId: customBag.assignmentId, claimId: claimCustom.claimId, labelCode: customBag.labelCode,
-  }, { taskId: customBag.taskId }, 'mumbai-vol')
+    missionId: customBag.missionId, method: 'LOCATION_SUPPORTED',
+    position: { latitude: 19.0419, longitude: 72.8406, accuracy: 10, timestamp: Date.now() },
+  }
+  const arrive = body => f.send('POST /pickups/{taskId}/arrive', body, { taskId: customBag.taskId }, 'mumbai-vol')
+  await assert.rejects(arrive({ ...report, missionId: worliPickup.missionId }), /409/)
+  await assert.rejects(arrive({ ...report, labelCode: worliCode }), /409/)
+  assert.equal((await arrive(report)).arrival.distance, 0)
   await f.send('POST /pickups/{taskId}/deliver', {
     assignmentId: customBag.assignmentId, claimId: claimCustom.claimId, labelCode: customBag.labelCode,
   }, { taskId: customBag.taskId }, 'mumbai-vol')

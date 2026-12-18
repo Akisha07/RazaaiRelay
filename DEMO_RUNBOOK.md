@@ -85,18 +85,20 @@ Proceed with live operations only when separately authorised. If awaiting approv
 - [ ] Reload may require another login because the access token is held in memory. A full bundle fragment survives a normal reload. The deployed build's **Open bag actions** can change the fragment to a mission-specific code. Stay on the permanent link and scroll to the card, or reopen the original QR after reassignment. The local correction has not been published.
 - [ ] If the camera strips the fragment, paste the full saved URL. If the in-app browser loses state, start again in the normal browser. Refresh pickups before trusting an already open tab. Check both Google Maps links against the intended pins. They open coordinate searches, not guaranteed walking routes. Use prechecked offline pins if needed.
 
+The following camera and location steps require the updated Lambda and frontend. They are unverified on production.
+
 ### 8. Optional revision before any claim · LOCALLY TESTED ONLY
 
 - [ ] Film the approved Worli destination on the original QR. Submit a newer fictional observation of three at Worli via Volunteer → Report or coordinator Site Detail. Save field report. Coordinator refreshes and selects Verify this report.
 - [ ] Review Allocation review. Request 9 → 3, current active coverage 6 → 0, exactly one whole unclaimed M6F mission released. Stop if a different mission would be cancelled or any bag is locked. Approve revision and cancel listed missions only after review.
 - [ ] The count revision and release are atomic. Rebooking is separate. If the three-blanket M3D is free, reserve and approve it for Worli to cover the remaining three. Otherwise show the gap honestly. Open the custom site, check its count and create and approve a separate six-blanket M6F mission as in the direct path.
-- [ ] Reopen the **same** QR. Confirm the new destination. Get the replacement eight-character code from coordinator Missions → View mission details or Package labels. Replace the printed destination and code while retaining the QR. A new mission invalidates the old code. A different claimant on the same mission does not rotate it.
+- [ ] Reopen the **same** QR. Confirm the new destination. Update the printed destination and retain the QR. The client supplies the mission hash automatically.
 
 ### 9. Claim and carry · UNVERIFIED IN PRODUCTION
 
 - [ ] With two distinct volunteer accounts, open the same available task on both before claiming. Let the designated carrier claim first. Then try from the second still-open list. Expect a conflict and refresh, or an already-held status. Do not collect under the wrong account. With one volunteer, show the labelled local concurrency test instead.
-- [ ] The winning volunteer checks the bag and point, taps Claim pickup once if not already claimed, takes the prop and confirms collection. Verify With volunteers increased by six. Collection is not delivery. A claim can be released before collection only. Never attempt to reroute collected bags.
-- [ ] At the final public landmark, open the bag, enter the current eight-character code, and tap I have arrived at this site. Verify custody remains with the volunteer. Stage the simulated transfer to a teammate, then Volunteer-reported handoff → Confirm handoff once. Check History. There is no independent receiver verification.
+- [ ] The winning volunteer checks the bag and point, taps Claim pickup once if not already claimed, chooses **Scan bag QR** in the updated app, checks the match and confirms collection after taking the prop. If the camera fails, explicitly enter the printed bag ID. Verify With volunteers increased by six. Collection is not delivery. A claim can be released before collection only. Never attempt to reroute collected bags.
+- [ ] At the final public landmark, select **Verify arrival at destination**. Review distance and accuracy. If accepted, the five-minute QR is read-only. If unavailable or rejected, use **Report arrival manually**. Check that custody stays with the volunteer. After the simulated transfer select **Report handoff completed → Confirm handoff** once. Check History and coordinator mission details. No receiver verification is implied.
 
 ### 10. Verify persistence · UNVERIFIED IN PRODUCTION
 

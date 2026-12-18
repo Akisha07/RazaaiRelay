@@ -258,6 +258,15 @@ export async function pickupRequest(token, task, action = 'claim', reason, fetch
     body = { assignmentId }
     if (action !== 'claim') body.claimId = claimId
     if (action === 'release' || action === 'problem') body.reason = reason
+    if (['complete', 'arrive', 'deliver'].includes(action) && task.missionId) body.missionId = task.missionId
+    if (action === 'complete' && reason) {
+      body.bundleId = reason.bundleId
+      body.collectionMethod = reason.collectionMethod
+    }
+    if (action === 'arrive' && reason) {
+      body.method = reason.method
+      if (reason.position) body.position = reason.position
+    }
     if (action === 'arrive' || action === 'deliver') body.labelCode = task.labelCode
   }
   const path = task ? '/' + encodeURIComponent(task.taskId) + '/' + action : ''

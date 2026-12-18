@@ -8,4 +8,5 @@ export const handler = createHandler(
   process.env.MISSIONS_TABLE || null,
   process.env.COORDINATOR_GROUP || null,
   process.env.RELIEF_TABLE || null,
+  Number(process.env.ARRIVAL_RADIUS_METRES ?? 150),
 )

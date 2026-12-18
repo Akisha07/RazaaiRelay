@@ -459,9 +459,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
                     <p className="notice">Previous destination (cancelled mission): <b>{previousDestination}</b></p>
                   )}
                   <p>Current authorised destination: <b>{matchedMission?.destination ?? 'Unassigned at collection point'}</b>{matchedSite && mapsUrl(matchedSite) ? <> · <a className="source-link" href={mapsUrl(matchedSite)} target="_blank" rel="noreferrer">Site directions</a></> : null}</p>
-                  {matchedMission?.state === 'APPROVED' && matchedTask?.labelCode && (
-                    <p>Active verification code: <b className="label-code">{matchedTask.labelCode}</b> (changes if reassigned; never use a cancelled mission&apos;s code).</p>
-                  )}
+
                   <div className="row wrap-actions">
                     <button type="button" className="secondary compact-btn" onClick={() => setTab('Missions')}>Open Missions</button>
                     {matchedMission?.siteId && <button type="button" className="secondary compact-btn" onClick={() => { setTab('Sites'); setSelectedSiteId(matchedMission.siteId) }}>Open destination site</button>}

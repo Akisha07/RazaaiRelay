@@ -8,7 +8,8 @@ import { bagCode } from './drift'
 import { useState, useEffect } from 'react'
 import { Icon } from './Art'
 import { openBundleActions, pickupRequest, scannedLabel, scannedBundle } from './pickupClient'
-import { volunteerTasks, custodyStage, missingCustody } from './operations'
+import { CollectionStep, DestinationStep } from './CustodySteps'
+import { volunteerTasks, custodyStage, arrivalLabel } from './operations'
 import { useOperations } from './useOperations'
 
 function custodyStatusLabel(task) {
@@ -28,39 +29,6 @@ function Tracker({ task }) {
     {['Available', 'Claimed', 'Collected', 'Arrived', 'Handoff reported'].map(step =>
       <li key={step} aria-current={stage === step ? 'step' : undefined}>{step}</li>)}
   </ol>
-}
-
-function DestinationStep({ task, disabled, onReport, scanned }) {
-  const [code, setCode] = useState(scanned === task.labelCode ? scanned : '')
-  const [reviewing, setReviewing] = useState(false)
-  const missing = missingCustody(task)
-  if (missing.length) return <p className="notice warning">Missing {missing.join(', ')}. Keep the bag and ask your coordinator to check its record before handoff.</p>
-  const match = task.labelCode === code
-  return <div className="destination-step">
-    <small>Collected · {formatIstTimestamp(new Date(task.pickedUpAt))}</small>
-    <strong>{task.arrivedAt ? 'Next · Report handoff' : 'Next · Match the bag at the destination'}</strong>
-    <small>The eight-character verification code binds this physical bag to its active mission and destination. Enter the current mission&apos;s code to {task.arrivedAt ? 'confirm handoff.' : 'record arrival or report handoff.'}</small>
-    {task.previousDestination && task.previousDestination !== task.destination && (
-      <small className="notice warning">Reassigned from {task.previousDestination}: the previous printed code is retired. Obtain the updated 8-character code from your coordinator (Missions) or replacement label.</small>
-    )}
-    <label>Enter active label verification code
-      <input autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="8 characters"
-        value={code} onChange={e => { setCode(e.target.value.trim().toUpperCase()); setReviewing(false) }} />
-    </label>
-    {!match && code.length >= 8 && <p role="alert">Code does not match this active mission. If the bag was reassigned, enter the updated 8-character code from your coordinator or replacement label.</p>}
-    {task.arrivedAt && <p>Arrival reported · {formatIstTimestamp(new Date(task.arrivedAt))}. Bag remains with you.</p>}
-    {match && <>
-      <b>Label matched · {task.destination} · {task.blankets} blankets</b>
-      {!task.arrivedAt && !reviewing && <button type="button" disabled={disabled} className="secondary"
-        onClick={() => onReport('arrive')}>I have arrived at this site</button>}
-      {!reviewing ? <button type="button" disabled={disabled} onClick={() => setReviewing(true)}>Volunteer-reported handoff</button> :
-        <>
-          <p>Confirm you handed over all {task.blankets} blankets at {task.destination}. This is your report, without independent receipt verification. It cannot be undone.</p>
-          <button type="button" disabled={disabled} onClick={() => onReport('deliver')}>Confirm handoff</button>
-          <button type="button" className="secondary" onClick={() => setReviewing(false)}>Go back</button>
-        </>}
-    </>}
-  </div>
 }
 
 export function Pickups({ session }) {
@@ -109,11 +77,6 @@ export function Pickups({ session }) {
     setReporting(null)
   }
 
-  function complete(task) {
-    if (!window.confirm('Confirm that you physically collected this package? This does NOT confirm delivery to a beneficiary.')) return
-    refresh(() => pickupRequest(session.token, task, 'complete'),
-      'Collection at hub confirmed. Delivery has not been recorded.')
-  }
 
   function pickup(task) {
     const extraSites = data.places?.sites ?? []
@@ -191,12 +154,8 @@ export function Pickups({ session }) {
 
         {task.mine && task.state === 'CLAIMED' && task.claimId && task.assignmentId && (
           <>
-            <p className="pickup-guidance">
-              After receiving the bundle at {point?.name ?? 'the hub'}, confirm collection. If unable to travel, release it cleanly for reassignment.
-            </p>
-            <button type="button" disabled={busy || stale} onClick={() => complete(task)}>
-              Confirm collected from this point
-            </button>
+            <CollectionStep task={task} disabled={busy || stale} onConfirm={match =>
+              refresh(() => pickupRequest(session.token, task, 'complete', match), 'Collection recorded. The bag is with you.')}/>
             {reporting !== task.claimId ? (
               <button
                 type="button"
@@ -244,9 +203,9 @@ export function Pickups({ session }) {
               onClick={() => refresh(() => pickupRequest(session.token, task, 'problem', issue), 'Problem saved. Keep the bag with you.')}>{issue}</button>)}
         </details>}
         {task.mine && task.state === 'PICKED_UP' && (
-          <DestinationStep key={scanned} scanned={scanned} task={task} disabled={busy || stale} onReport={action =>
-            refresh(() => pickupRequest(session.token, task, action), action === 'deliver'
-              ? 'Volunteer-reported handoff saved. See History.' : 'Arrival saved. Custody remains with you.')} />
+          <DestinationStep task={task} disabled={busy || stale} onReport={(action, evidence, onLocationError) =>
+            refresh(() => pickupRequest(session.token, task, action, evidence), action === 'deliver'
+              ? 'Volunteer-reported handoff saved. See History.' : 'Arrival saved. Custody remains with you.', action, onLocationError)} />
         )}
       </article>
     )
@@ -310,7 +269,7 @@ export function Pickups({ session }) {
                   <p className="notice">Previous destination (cancelled mission): <strong>{bundleTask.previousDestination}</strong></p>
                 )}
                 {showReassigned && bundleTask.destination && (
-                  <p className="notice warning">Reassigned bag: the previous mission&apos;s 8-character verification code is retired. Obtain the updated code from your coordinator or replacement label before arrival/handoff.</p>
+                  <p className="notice warning">Reassigned bag. Follow the current destination below and scan the permanent QR at collection.</p>
                 )}
                 {bundleTask.destination ? (
                   <p>Current authorised destination: <strong>{bundleTask.destination}</strong>{siteLink ? <> · <a className="source-link" href={siteLink} target="_blank" rel="noreferrer">Delivery directions</a></> : null}</p>
@@ -390,7 +349,7 @@ export function Pickups({ session }) {
           <b>Bag {bagCode(t.bundleId)} · {t.blankets} blankets · {t.destination}</b>
           <Tracker task={t} />
           <small>Collected · {formatIstTimestamp(new Date(t.pickedUpAt))}</small>
-          {t.arrivedAt && <small>Arrival reported · {formatIstTimestamp(new Date(t.arrivedAt))}</small>}
+          {t.arrivedAt && <small>{arrivalLabel(t)} · {formatIstTimestamp(new Date(t.arrivedAt))}</small>}
           <strong>Volunteer-reported handoff</strong>
           <small>{formatIstTimestamp(new Date(t.deliveredAt))} · No independent receipt verification</small>
         </article>)}

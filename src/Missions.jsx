@@ -1,4 +1,5 @@
 import { PackageLabels } from './PackageLabels'
+import { arrivalLabel } from './operations'
 import { bagCode } from './drift'
 import { useState } from 'react'
 import { Icon } from './Art'
@@ -16,9 +17,9 @@ function recoveryLabel(reason) {
 }
 
 function lastUpdate(task) {
-  const time = [task.issueAt, task.deliveredAt, task.arrivedAt, task.pickedUpAt, task.recoveryAt]
+  const time = [task.issueAt, task.deliveredAt, task.arrivedAt, task.pickedUpAt, task.claimedAt, task.recoveryAt]
     .map(Date.parse).filter(Number.isFinite).sort((a, b) => b - a)[0]
-  return time && !(task.state === 'CLAIMED' && !task.pickedUpAt) ? formatIstTimestamp(new Date(time)) : 'Time not recorded'
+  return time && !(task.state === 'CLAIMED' && !task.claimedAt) ? formatIstTimestamp(new Date(time)) : 'Time not recorded'
 }
 
 function plainPickupStep(task, isDraft) {
@@ -154,13 +155,11 @@ export function Missions({
                             <div className="custody-detail">
                               <b>Bag {bagCode(task.bundleId)} · {pointArea(task.pointId)} · {task.blankets} blankets</b>
                               <small>To {mission.destination} · {task.owner ? 'Volunteer' : 'Unclaimed'}</small>
-                              {!draft && !cancelled && task.labelCode && (
-                                <small>Verification code · <b className="label-code">{task.labelCode}</b></small>
-                              )}
+                              {task.owner && <small>Claimed by volunteer · {task.claimedAt ? formatIstTimestamp(new Date(task.claimedAt)) : 'Time unavailable'}</small>}
                               <small>Last bag update · {lastUpdate(task)}</small>
-                              {task.pickedUpAt && <small>Collected by volunteer · {formatIstTimestamp(new Date(task.pickedUpAt))}</small>}
-                              {task.arrivedAt && <small>Arrival reported · {formatIstTimestamp(new Date(task.arrivedAt))}</small>}
-                              {task.deliveredAt && <small>Handoff reported by volunteer · {formatIstTimestamp(new Date(task.deliveredAt))}</small>}
+                              {task.pickedUpAt && <small>{task.collectionMethod === 'QR_SCANNED' ? 'Bag QR scanned' : task.collectionMethod === 'MANUAL_ID' ? 'Bag ID entered manually' : 'Earlier pickup'} · Collection reported · {formatIstTimestamp(new Date(task.pickedUpAt))}</small>}
+                              {task.arrivedAt && <small>{arrivalLabel(task)} · {formatIstTimestamp(new Date(task.arrivedAt))}</small>}
+                              {task.deliveredAt && <small>Volunteer-reported handoff · {formatIstTimestamp(new Date(task.deliveredAt))}</small>}
                             </div>
                             <span className="pill neutral-pill">{plainPickupStep(task, draft)}</span>
                           </div>

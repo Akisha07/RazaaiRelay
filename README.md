@@ -16,7 +16,7 @@ A volunteer group may reserve bags in the afternoon and receive a smaller headco
 2. The coordinator compares the latest evidence with outstanding demand. The application explains which missions are locked and which whole bags could be released.
 3. On approval, DynamoDB conditionally updates the request, cancels eligible whole missions, releases their bags and records activity together. A competing claim or stale revision prevents a conflicting adjustment.
 4. A replacement mission requires its own reservation and approval. A claim locks the whole original mission, including any unclaimed sibling bags. Collected stock cannot be released by the volunteer.
-5. A permanent `#bundle=` QR identifies the bag. A new mission gives it a new verification code. The server checks the signed-in volunteer, assignment, claim and custody stage before accepting destination updates.
+5. Scan the permanent `#bundle=` QR at collection or explicitly enter the printed bag ID. Review the current assignment and confirm collection. Record arrival before separately reporting handoff.
 
 For example, a six-blanket mission for Worli can be released when verified demand falls from nine to three, provided the mission remains unclaimed. A coordinator can then reserve a three-blanket bag for Worli and separately assign the six-blanket bag to another Mumbai site.
 
@@ -27,7 +27,7 @@ For example, a six-blanket mission for Worli can be released when verified deman
 | Sites | Delhi and Mumbai requests, evidence history, freshness, exposure, overnight estimates and site-level planning |
 | Supplies | Team, regional and historical views, collection points, available bags and volunteer-reported delivery history |
 | Missions | Draft reservation, approval, eligible cancellation, bag labels, custody status and deadlines |
-| Volunteer | Field reports, pickup claims, release before collection, collection, problem reporting, optional arrival, handoff and history |
+| Volunteer | Field reports, pickup claims, release before collection, collection, problem reporting, location-supported or manual arrival, handoff and history |
 
 Stock is counted once. **Free** is unassigned. **Reserved** includes drafts, open pickups and uncollected claims. **With volunteers** begins at physical collection. **Delivered** means the volunteer reported a handoff. Delivery transfers quantity from active coverage to delivered quantity in the same transaction as the bag and history update. Arrival alone never changes stock.
 
@@ -54,6 +54,10 @@ Use Node.js 24 LTS or a compatible newer release and npm. On Windows PowerShell,
 npm ci
 node scripts/drift-demo.mjs
 ```
+
+The new collection and arrival controls require both the updated Lambda package (including `arrival.mjs`) and the updated HTTPS frontend. Publish Lambda first and refresh open tabs. No new API routes, tables or data migration are required. Earlier regional clients must refresh to collect. The eight-character mission hash remains an automatic consistency check. Older code-only arrival submissions count as manual reports. Unlocated legacy pilot clients retain their earlier collection and delivery protocol.
+
+**Arrival evidence** — One foreground position request sends a reading to Lambda. The server uses the assigned site and accepts great-circle distance plus reported accuracy up to 150 m by default (optional Lambda setting `ARRIVAL_RADIUS_METRES`). Readings must be from collection onward, at most 60 seconds old and no more than five seconds ahead. The app stores the result without raw phone coordinates. A phone can provide inaccurate or spoofed readings. Use manual reporting if a pin, permission or reliable reading is unavailable. The random owner-visible receipt is displayed for up to five minutes during custody. No endpoint redeems it. Only the volunteer reports the handoff.
 
 Open [the loopback rehearsal](http://127.0.0.1:5186/). The local server runs the real handler with in-memory DynamoDB and simulated roles. Its role links exist only in the rehearsal. The fixture starts with ten blankets assigned to Kashmere Gate. Follow the [local scenario](PLAN-DRIFT.md) to report four, verify the change, release the eligible mission, rebook four and move six to Sarita Vihar. Restarting this process clears only the in-memory fixture. A loopback QR will not open the laptop application on another phone.
 
@@ -91,7 +95,7 @@ The authenticated pilot uses a shared team dataset. City filters are presentatio
 
 ## Credits and development disclosure
 
-- [React](https://react.dev/), [Vite](https://vite.dev/) and [qrcode.react](https://github.com/zpao/qrcode.react) provide the web UI, tooling and QR rendering.
+- [React](https://react.dev/), [Vite](https://vite.dev/) and [qrcode.react](https://github.com/zpao/qrcode.react) provide the web UI, tooling and QR rendering. [jsQR](https://github.com/cozmo/jsQR) decodes camera frames locally.
 - [Leaflet](https://leafletjs.com/) renders interactive maps. Map data and tiles © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Google Maps links open coordinate searches.
 - [Open-Meteo](https://open-meteo.com/) supplies forecast model estimates. They are not street-level measurements or medical predictions.
 - **AI-assisted development** — OpenAI ChatGPT/Codex assisted with implementation, debugging, tests, rehearsal and documentation. Google Antigravity assisted with frontend structure and UI revisions. The application's allocation and custody decisions use explicit rules and coordinator approval. No generative model makes dispatch decisions.

@@ -253,6 +253,11 @@ export function custodyStage(task) {
   return task.state === 'CLAIMED' ? 'Claimed' : 'Available'
 }
 
+export function arrivalLabel(task) {
+  return task.arrival?.method === 'LOCATION_SUPPORTED' ? 'Location-supported arrival'
+    : task.arrival?.method === 'MANUAL_REPORTED' ? 'Manually reported arrival' : 'Earlier arrival report · method unknown'
+}
+
 export function missingCustody(task) {
   return [['assignmentId', 'current assignment'], ['claimId', 'claim record'],
     ['pickedUpAt', 'collection time'], ['labelCode', 'package label'], ['destination', 'destination']]

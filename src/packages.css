@@ -20,6 +20,10 @@
 .destination-step { display: grid; gap: 10px; min-width: 0 }
 .destination-step input { width: 100%; text-transform: uppercase; font-size: 16px }
 .destination-step label { display: grid; gap: 6px }
+.destination-step > *, .destination-step form { min-width: 0; overflow-wrap: anywhere }
+.destination-step video { background: #152827; border-radius: 8px; object-fit: contain }
+.destination-step .arrival-card { display: grid; gap: 8px; padding: 12px; background: white; border-radius: 8px }
+.arrival-card svg { justify-self: center; max-width: 100% }
 @media (max-width: 540px) {
   .operations .row { flex-wrap: wrap; gap: 8px }
   .operations .work-columns, .operations .pickup-card { grid-template-columns: minmax(0, 1fr) }

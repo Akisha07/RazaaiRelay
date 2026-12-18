@@ -2,6 +2,7 @@ import { bagCode } from './drift'
 import { useState } from 'react'
 import { Icon } from './Art'
 import {
+  mapsUrl,
   CITIES,
   COLLECTION_POINTS,
   getCollectionPoint,
@@ -15,7 +16,7 @@ const LEDGER_STATES = [
   { key: 'free', label: 'Free at collection point', tone: 'tone0', desc: 'Unassigned blankets ready to reserve into a mission.' },
   { key: 'reserved', label: 'Reserved for a mission', tone: 'tone1', desc: 'Assigned to a mission and still at the collection point (including claimed, uncollected bags).' },
   { key: 'withVolunteers', label: 'With volunteers', tone: 'tone3', desc: 'Physically collected at a collection point by a volunteer courier.' },
-  { key: 'delivered', label: 'Delivered', tone: 'tone2', desc: 'Delivered to site or confirmed by site contact.' },
+  { key: 'delivered', label: 'Delivered', tone: 'tone2', desc: 'Volunteer-reported handoffs.' },
 ]
 
 export function SuppliesView({
@@ -52,10 +53,10 @@ export function SuppliesView({
           <div className="row section-title">
             <div>
               <div className="row wrap-actions">
-                <h2 id="supplies-ledger-heading">Four-State Stock Ledger</h2>
-                <span className="pill">Live AWS Inventory</span>
+                <h2 id="supplies-ledger-heading">Blankets by location and status</h2>
+                <span className="pill">Team Inventory</span>
               </div>
-              <small>Derived strictly from live AWS DynamoDB bundle and mission records. Delivered counts volunteer-reported handoffs only.</small>
+              <small>Delivered counts volunteer-reported handoffs only.</small>
             </div>
             <div className="row wrap-actions">
               <button type="button" className="secondary compact-btn" onClick={() => setActiveDrillKey('total')}>
@@ -63,7 +64,7 @@ export function SuppliesView({
               </button>
               {onRefreshAws && (
                 <button type="button" className="secondary compact-btn" disabled={awsBusy} onClick={onRefreshAws}>
-                  <Icon name="refresh" size={13} /> {awsBusy ? 'Refreshing…' : 'Refresh AWS'}
+                  <Icon name="refresh" size={13} /> {awsBusy ? 'Refreshing…' : 'Refresh'}
                 </button>
               )}
             </div>
@@ -92,7 +93,7 @@ export function SuppliesView({
             })}
           </div>
 
-          <div className="explain-box" role="region" aria-label="Live AWS ledger state detail">
+          <div className="explain-box" role="region" aria-label="Blanket status details">
             {activeDrillKey === 'total' && (
               <>
                 <b>Stock reconciliation ({awsLedger?.knownTotal ?? 0} tracked blankets)</b>
@@ -105,12 +106,12 @@ export function SuppliesView({
               <>
                 <b>Free at collection point ({awsLedger?.free ?? 0} blankets)</b>
                 {(awsLedger?.details.free ?? []).length === 0 ? (
-                  <p>0 unassigned blankets are currently free on live AWS (all existing pilot stock is reserved for missions).</p>
+                  <p>No free bags at collection points.</p>
                 ) : (
                   <ul className="plain-list">
-                    {awsLedger.details.free.map((item, idx) => (
+                    {awsLedger.details.free.map((item) => (
                       <li key={item.taskId}>
-                        <b>{item.blankets} blankets</b> at <b>{awsPointName(item.pointId)}</b> (package #{idx + 1}, unassigned)
+                        <b>{item.blankets} blankets</b> at <b>{awsPointName(item.pointId)}</b> (bag {bagCode(item.bundleId)}, unassigned)
                       </li>
                     ))}
                   </ul>
@@ -121,10 +122,10 @@ export function SuppliesView({
               <>
                 <b>Reserved for a mission ({awsLedger?.reserved ?? 0} blankets)</b>
                 {(awsLedger?.details.reserved ?? []).length === 0 ? (
-                  <p>No blankets are currently reserved at live AWS collection points.</p>
+                  <p>No blankets are currently reserved at collection points.</p>
                 ) : (
                   <ul className="plain-list">
-                    {awsLedger.details.reserved.map((item, idx) => {
+                    {awsLedger.details.reserved.map((item) => {
                       const statusLabel = item.state === 'CLAIMED'
                         ? 'Claimed (not yet collected)'
                         : item.missionState === 'DRAFT'
@@ -132,7 +133,7 @@ export function SuppliesView({
                           : 'Unclaimed pickup'
                       return (
                         <li key={item.taskId}>
-                          <b>{item.blankets} blankets</b> at <b>{awsPointName(item.pointId)}</b> · Status: {statusLabel} (#{idx + 1})
+                          <b>{item.blankets} blankets</b> at <b>{awsPointName(item.pointId)}</b> · Status: {statusLabel} (bag {bagCode(item.bundleId)})
                         </li>
                       )
                     })}
@@ -144,12 +145,12 @@ export function SuppliesView({
               <>
                 <b>With volunteers ({awsLedger?.withVolunteers ?? 0} blankets)</b>
                 {(awsLedger?.details.withVolunteers ?? []).length === 0 ? (
-                  <p>0 live AWS blankets have been physically collected by volunteers yet.</p>
+                  <p>0 blankets have been physically collected by volunteers yet.</p>
                 ) : (
                   <ul className="plain-list">
-                    {awsLedger.details.withVolunteers.map((item, idx) => (
+                    {awsLedger.details.withVolunteers.map((item) => (
                       <li key={item.taskId}>
-                        <b>{item.blankets} blankets</b> from <b>{awsPointName(item.pointId)}</b> · Physically collected at hub (#{idx + 1})
+                        <b>{item.blankets} blankets</b> from <b>{awsPointName(item.pointId)}</b> · Physically collected at hub (bag {bagCode(item.bundleId)})
                       </li>
                     ))}
                   </ul>
@@ -170,10 +171,10 @@ export function SuppliesView({
           <section className="card panel" aria-labelledby="collection-points-heading">
             <div className="row section-title">
               <div>
-                <h3 id="collection-points-heading">Live AWS Collection Points</h3>
-                <small>Preserved pilot collection points stored on AWS DynamoDB (city assignment not yet modelled in backend)</small>
+                <h3 id="collection-points-heading">Team Collection Points</h3>
+                <small>Select a quantity to see the breakdown.</small>
               </div>
-              <span className="pill">Live AWS</span>
+              <span className="pill">Team</span>
             </div>
             <div className="custody-table-wrap">
               <table>
@@ -194,7 +195,7 @@ export function SuppliesView({
                       <tr key={point.id}>
                         <td>
                           <b>{point.name}</b>
-                          <small>Legacy live AWS hub · city unassigned</small>
+                          <small>{mapsUrl(point) ? <a className="source-link" href={mapsUrl(point)} target="_blank" rel="noreferrer">Google Maps</a> : 'City not recorded'}</small>
                         </td>
                         <td><button type="button" className="table-num-btn" onClick={() => setActiveDrillKey('free')}>{counts.free}</button></td>
                         <td><button type="button" className="table-num-btn" onClick={() => setActiveDrillKey('reserved')}>{counts.reserved}</button></td>
@@ -209,18 +210,7 @@ export function SuppliesView({
             </div>
           </section>
 
-          <section className="card panel" aria-labelledby="receive-stock-heading">
-            <div className="row section-title">
-              <div>
-                <h3 id="receive-stock-heading">Receive Stock</h3>
-                <small>Not yet supported by deployed AWS backend</small>
-              </div>
-              <span className="pill neutral-pill">Unimplemented in backend</span>
-            </div>
-            <p className="notice warning">
-              Adding newly received stock lots is not supported by the live AWS backend yet. Existing live inventory remains preserved as recorded.
-            </p>
-          </section>
+
         </div>
 
         <section className="card panel" aria-labelledby="delivery-log-heading">
@@ -232,7 +222,7 @@ export function SuppliesView({
           {!reports.length && <p>{awsLedger?.deliveredUnavailableReason ?? 'No reported handoffs yet.'}</p>}
           {reports.map(t => <p key={t.taskId} className="custody-detail">
             <b>{t.destination} · {t.blankets} blankets · Bag {bagCode(t.bundleId)}</b>
-            <small>From {awsPointName(t.pointId)} · {formatIstTimestamp(new Date(t.deliveredAt))} · {t.deliveredBy}</small>
+            <small>From {awsPointName(t.pointId)} · {formatIstTimestamp(new Date(t.deliveredAt))} · Volunteer</small>
           </p>)}
         </section>
       </div>

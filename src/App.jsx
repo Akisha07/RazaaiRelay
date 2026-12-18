@@ -10,18 +10,18 @@ import {
   signIn,
   signOut,
   switchAccount,
-  tokenDisplayName,
 } from './pickupClient'
 import { useEffect, useRef, useState } from 'react'
 import { fetchWeather } from './weather'
-import { CITY_WEATHER_LOCATIONS } from './geography'
+import { flagEarlierCounts } from './drift'
+import { RELIEF_SITES } from './geography'
 import {
   buildCreateRequestPayload,
   buildLinkedMissionPayload,
   eligibleBundles,
   formatLinkedMissionConflict,
 } from './operations'
-import { createInitialDemoState } from './reliefDomain'
+import { createInitialDemoState, DEFAULT_FRESHNESS_THRESHOLDS } from './reliefDomain'
 import { SitesView } from './SitesView'
 import { SiteDetailView } from './SiteDetailView'
 import { SuppliesView } from './SuppliesView'
@@ -31,7 +31,7 @@ import { Icon } from './Art'
 import './App.css'
 
 function subscribeWeatherFetch(signal, onReady, onError) {
-  fetchWeather({ locations: CITY_WEATHER_LOCATIONS, forecastDays: 2, signal }).then(
+  fetchWeather({ locations: RELIEF_SITES, forecastDays: 2, signal }).then(
     data => {
       if (!signal.aborted) onReady(data)
     },
@@ -57,9 +57,9 @@ function AboutModal({ open, isAwsMode, onClose }) {
         </div>
         <ul className="plain-list">
           <li>
-            <b>Mode ({isAwsMode ? 'Live AWS Connected' : 'Offline Local Demo'}):</b>{' '}
+            <b>Mode ({isAwsMode ? 'Connected' : 'Offline Local Demo'}):</b>{' '}
             {isAwsMode
-              ? 'Requests (GET/POST /requests), physical stock & reservations (GET /missions), and mission create/approve/cancel execute against your deployed AWS Lambda & DynamoDB stack in ap-southeast-2.'
+              ? 'Reports, requests and bag assignments are shared with your team.'
               : 'All requests, missions, and inventory are local browser seed data only.'}
           </li>
           <li><b>Field observations</b> {isAwsMode ? 'Signed reports and coordinator checks are stored separately. Coordinator review does not imply independent confirmation.' : 'Local demo snapshots only.'}</li>
@@ -193,8 +193,8 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       return {
         ok: true,
         message: res.replay
-          ? 'Confirmed existing live AWS relief request.'
-          : 'Live AWS relief request created and saved to DynamoDB.',
+          ? 'Confirmed existing relief request.'
+          : 'relief request created and saved to DynamoDB.',
       }
     } catch (error) {
       if ([401, 403].includes(error.status)) {
@@ -210,7 +210,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
             items: upsertSiteRequest(prev.items, siteId, check.requests ?? []),
           }))
           if (persisted) {
-            return { ok: true, message: 'Verified: live AWS request was persisted.' }
+            return { ok: true, message: 'Verified: request was persisted.' }
           }
         } catch (checkError) {
           if ([401, 403].includes(checkError.status)) {
@@ -225,7 +225,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
         }
       }
       await syncLiveAws()
-      return { ok: false, uncertain: false, message: error.message || 'Could not create AWS request.' }
+      return { ok: false, uncertain: false, message: error.message || 'Could not create request.' }
     } finally {
       setAwsBusy(false)
     }
@@ -238,7 +238,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       const payload = buildLinkedMissionPayload({ request, selectedTaskIds })
       await missionRequest(session.token, '', payload, 'POST')
       await syncLiveAws()
-      return { ok: true, message: 'Live AWS Draft mission created. Approve it to release volunteer pickups.' }
+      return { ok: true, message: 'Draft mission created. Approve it to release volunteer pickups.' }
     } catch (error) {
       if ([401, 403].includes(error.status)) {
         session.onExpired()
@@ -248,7 +248,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       if (synced.expired) return null
       if (error.status === 409) {
         const refreshedReq = synced.requests.find(r => r.siteId === request.siteId) ?? null
-        const refreshedFree = eligibleBundles(synced.data?.options)
+        const refreshedFree = eligibleBundles(synced.data?.options, request.cityId)
         return { ok: false, message: formatLinkedMissionConflict(error, refreshedReq, refreshedFree) }
       }
       return {
@@ -274,7 +274,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
         return
       }
       setAwsMessageWarn(true)
-      setAwsMessage(error.message || 'Could not update AWS mission.')
+      setAwsMessage(error.message || 'Could not update mission.')
     } finally {
       await syncLiveAws()
       setAwsBusy(false)
@@ -318,9 +318,12 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
   }
 
   const displayName = session
-    ? `${session.displayName || 'Coordinator'} - Coordinator`
+    ? session.displayName || 'Coordinator'
     : 'Demo Coordinator - Coordinator'
-  const siteState = isAwsMode ? { ...demoState, observations: field.observations, events: field.events, requests: [] } : demoState
+  const siteState = isAwsMode ? {
+    ...demoState, manualOrder: {}, thresholds: DEFAULT_FRESHNESS_THRESHOLDS,
+    observations: flagEarlierCounts(field.observations, field.events), events: field.events, requests: [],
+  } : demoState
   const forecasts = weather.status === 'ready' ? weather.data.locations : []
 
   return (
@@ -352,7 +355,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
 
           <div className="topbar-actions">
             <span className={isAwsMode ? 'pill' : 'pill neutral-pill'}>
-              {isAwsMode ? 'LIVE AWS' : 'DEMO DATA'}
+              {isAwsMode ? 'TEAM' : 'DEMO DATA'}
             </span>
             <div className="account-menu-wrap">
               <button
@@ -369,7 +372,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
                 <div className="account-dropdown" role="menu">
                   <div className="dropdown-header">
                     <b>{displayName}</b>
-                    <small>{isAwsMode ? 'Authenticated via AWS Cognito' : 'Offline browser demo'}</small>
+                    <small>{isAwsMode ? 'Authenticated via team account' : 'Offline browser demo'}</small>
                   </div>
                   <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); if (session) switchAccount(); else onExitPreview() }}>
                     Switch account
@@ -380,7 +383,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
                   <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setAboutOpen(true) }}>
                     About this demo &amp; data sources
                   </button>
-                  <button
+                  {!isAwsMode && <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
@@ -391,7 +394,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
                     }}
                   >
                     Reset demo
-                  </button>
+                  </button>}
                 </div>
               )}
             </div>
@@ -404,7 +407,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
           <span>
             {isAwsMode ? (
               <>
-                <b>LIVE AWS CONNECTED:</b> Requests, stock, and missions reflect deployed AWS DynamoDB records. {field.status === 'ready' ? 'Field reports are persisted.' : 'Field reports pending or unavailable.'} Weather is from <a href="https://open-meteo.com/en/docs" target="_blank" rel="noreferrer">Open-Meteo</a>.
+                <b>DEMO · Fictional sites.</b> {field.status === 'ready' ? 'Team records are shared.' : 'Field reports pending or unavailable.'} Forecast estimates from <a href="https://open-meteo.com/en/docs" target="_blank" rel="noreferrer">Open-Meteo</a>.
               </>
             ) : (
               <>
@@ -417,7 +420,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       </div>
 
       <main className="wrap phase1-main">
-        {isAwsMode && tab === 'Sites' && field.status === 'error' && <p role="alert" className="notice warning">Could not confirm field records or custody. Refresh AWS before revising a plan.</p>}
+        {isAwsMode && tab === 'Sites' && field.status === 'error' && <p role="alert" className="notice warning">Could not confirm field records or custody. Refresh records before revising a plan.</p>}
         {isAwsMode && tab === 'Sites' && awsMessage && <p className={'notice' + (awsMessageWarn ? ' warning' : '')} role="status">{awsMessage}</p>}
         {tab === 'Sites' && !selectedSiteId && (
           <SitesView
@@ -489,6 +492,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
             mode={isAwsMode ? 'aws' : 'demo'}
             demoState={demoState}
             liveAwsData={liveAwsData}
+            requests={awsRequestsState.items}
             awsBusy={awsBusy}
             awsMessage={awsMessage}
             awsMessageWarn={awsMessageWarn}
@@ -535,7 +539,7 @@ export default function App() {
       if (active) {
         setSession({
           token,
-          displayName: tokenDisplayName(token) || workspace.role,
+          displayName: workspace.role,
           ...workspace,
         })
       }
@@ -557,7 +561,7 @@ export default function App() {
   }
 
   if (session?.role === 'Volunteer') {
-    const volName = `${session.displayName || 'Volunteer'} - Volunteer`
+    const volName = session.displayName || 'Volunteer'
     return (
       <>
         <header className="topbar">
@@ -568,7 +572,7 @@ export default function App() {
               <span className="brand-sub">Volunteer Tasks</span>
             </div>
             <div className="topbar-actions">
-              <span className="pill">LIVE AWS</span>
+              <span className="pill">TEAM</span>
               <div className="account-menu-wrap">
                 <button type="button" className="account-chip-btn" onClick={() => setVolunteerMenuOpen(o => !o)}>
                   <span className="status-dot" />
@@ -635,7 +639,7 @@ export default function App() {
               <strong><Icon name="snow" size={14} /> Delhi &amp; Mumbai Winter Relief · Demo Pilot</strong>
               <h1>Coordinate winter blanket relief from collection point to site.</h1>
               <p>
-                Ranked site overview, live AWS requests &amp; mission custody, Open-Meteo overnight forecasts, and a four-state blanket stock ledger.
+                Ranked site overview, requests &amp; mission custody, Open-Meteo overnight forecasts, and blanket tracking.
               </p>
               {!loading && (
                 <div className="hero-cta-row">
@@ -654,18 +658,18 @@ export default function App() {
         </section>
 
         {loading ? (
-          <div className="card panel"><p role="status">Verifying Cognito session and loading workspace…</p></div>
+          <div className="card panel"><p role="status">Checking sign-in and loading workspace…</p></div>
         ) : (
           <section className="welcome card">
             <div className="welcome-primary">
               <span className="tile tone0"><Icon name="lock" size={20} /></span>
-              <h2>Team Sign-In (AWS Cognito)</h2>
+              <h2>Team sign-in</h2>
               <p>
-                Sign in with your Cognito coordinator account to access live AWS relief requests, inventory, and mission approvals. Switching accounts signs out via Cognito so credentials are requested again.
+                Sign in with your coordinator account to access relief requests, inventory, and mission approvals. Use a volunteer account to report needs or carry bags.
               </p>
               {configured ? (
                 <button type="button" onClick={handleSignIn}>
-                  Sign in with AWS Cognito <Icon name="arrowRight" size={16} />
+                  Sign in with team account <Icon name="arrowRight" size={16} />
                 </button>
               ) : (
                 <p className="notice warning">
@@ -679,7 +683,7 @@ export default function App() {
               <span className="tile tone1"><Icon name="mapPin" size={20} /></span>
               <h2>Explore Offline Browser Demo</h2>
               <p>
-                Explore Sites, Site detail, Supplies, and Missions using local fictional seed data without signing into AWS.
+                Explore Sites, Site detail, Supplies, and Missions using local fictional seed data without signing in.
               </p>
               <button type="button" className="secondary" onClick={() => setDemoPreview(true)}>
                 Open Offline Demo Workspace

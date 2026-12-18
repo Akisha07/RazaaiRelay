@@ -1,3 +1,7 @@
+import { RELIEF_SITES, getReliefSite, mapsUrl, straightLineKm } from './geography'
+import { getFreshness } from './reliefDomain'
+import { overnightMinimumForPlace } from './forecast'
+import { fetchWeather } from './weather'
 import { formatIstTimestamp } from './weather'
 import { ObservationForm } from './FieldPanel'
 import { bagCode } from './drift'
@@ -41,9 +45,27 @@ export function Pickups({ session }) {
   const { available, mine } = volunteerTasks(data.pickups)
   const history = data.pickups.filter(t => t.mine && t.state === 'DELIVERED')
     .sort((a, b) => b.deliveredAt.localeCompare(a.deliveredAt))
+  const [tab, setTab] = useState('Tasks')
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60000)
+    return () => clearInterval(timer)
+  }, [])
+  const [weather, setWeather] = useState([])
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchWeather({ locations: RELIEF_SITES, forecastDays: 2, signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setWeather(data.locations) })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
   const [scanned, setScanned] = useState(scannedLabel)
   useEffect(() => {
-    const update = () => setScanned(scannedLabel())
+    const update = () => {
+      const code = scannedLabel()
+      setScanned(code)
+      if (code) setTab('Tasks')
+    }
     window.addEventListener('hashchange', update)
     return () => window.removeEventListener('hashchange', update)
   }, [])
@@ -68,6 +90,10 @@ export function Pickups({ session }) {
 
   function pickup(task) {
     const point = data.collectionPoints.find(item => item.id === task.pointId)
+    const site = getReliefSite(task.siteId)
+    const distance = straightLineKm(site, point)
+    const low = site && overnightMinimumForPlace(site.id, weather, { on: now })
+    const report = task.latest
     const isCollected = task.state === 'PICKED_UP'
     const cardClass = 'pickup-card' + (task.mine ? (isCollected ? ' collected' : ' mine') : '')
 
@@ -76,7 +102,7 @@ export function Pickups({ session }) {
         <div className="row">
           <div>
             <h3>{task.blankets} blankets</h3>
-            <small>Bag {bagCode(task.bundleId)} · {task.destination || 'Relief'} mission {task.missionLabel}</small>
+            <small>Bag {bagCode(task.bundleId)} · {site ? 'DEMO' : 'Legacy'} mission</small>
           </div>
           {task.mine ? (
             <span className={'pill' + (isCollected ? '' : ' cobalt')}>
@@ -90,14 +116,21 @@ export function Pickups({ session }) {
         <div className="route">
           <div>
             <small>Collect from</small>
+            {mapsUrl(point) && <a className="source-link" href={mapsUrl(point)} target="_blank" rel="noreferrer">Pickup · Google Maps</a>}
             <b>{point?.name ?? 'Confirm with coordinator'}</b>
           </div>
           <div>
             <small>Deliver to</small>
-            <b>{task.destination || 'Destination site pending'}</b>
+            <b>{site ? site.displayName + ', ' + site.city : task.destination || 'Destination site pending'}</b>
+            {mapsUrl(site) && <a className="source-link" href={mapsUrl(site)} target="_blank" rel="noreferrer">Destination · Google Maps</a>}
           </div>
         </div>
 
+        {distance !== null && <small>About {distance.toFixed(1)} km straight-line between stops</small>}
+        <b>Deliver by {task.deliverBy ? formatIstTimestamp(new Date(task.deliverBy)) : 'Not specified'}</b>
+        <small>{low ? 'Tonight · ' + site.area + ' low ' + low.minimum.toFixed(1) + ' °C · Open-Meteo model estimate, not a street measurement' : 'Overnight forecast unavailable'}</small>
+        <small>{report ? (report.demo ? 'DEMO · ' : '') + report.peopleLacking + ' need blankets · ' + report.exposure +
+          ' · ' + (report.verified ? 'Reviewed' : 'Unverified') + ' · ' + getFreshness(report.reportedAt, now).label : 'No linked field report'}</small>
         {task.recoveryReason && !task.mine && (
           <p className="pickup-recovered">
             Replacement pickup · Previous release reason {task.recoveryReason.toLowerCase()}
@@ -167,6 +200,14 @@ export function Pickups({ session }) {
           </>
         )}
 
+        {task.mine && isCollected && task.claimId && task.assignmentId && <details>
+          <summary>Report a problem</summary>
+          <p>Keep the bag with you and contact your coordinator. Reporting will not release stock.</p>
+          {task.issue && <p>Reported · {task.issue}</p>}
+          {['Delayed', 'Destination inaccessible', 'Package damaged'].map(issue =>
+            <button type="button" className="secondary" key={issue} disabled={busy || stale || task.issue === issue}
+              onClick={() => refresh(() => pickupRequest(session.token, task, 'problem', issue), 'Problem saved. Keep the bag with you.')}>{issue}</button>)}
+        </details>}
         {task.mine && task.state === 'PICKED_UP' && (
           <DestinationStep key={scanned} scanned={scanned} task={task} disabled={busy || stale} onReport={action =>
             refresh(() => pickupRequest(session.token, task, action), action === 'deliver'
@@ -178,10 +219,22 @@ export function Pickups({ session }) {
 
   return (
     <div className="operations">
+      <nav className="vol-tabs" aria-label="Volunteer">
+        {['Tasks', 'Report', 'History', 'Profile'].map(name => <button key={name} aria-pressed={tab === name}
+          className={tab === name ? '' : 'secondary'} onClick={() => setTab(name)}>{name}</button>)}
+      </nav>
+      <div hidden={tab !== 'Report'}>
+        <ObservationForm token={session.token} onSaved={() => refresh()} />
+      </div>
+      {tab === 'Profile' && <section className="card panel"><h2>Volunteer</h2>
+        <p>{mine.length} active bags · {history.length} reported handoffs</p>
+        <p>You can report site needs and manage your own pickups. Coordinators review reports and approve changes.</p>
+      </section>}
+      {tab === 'Tasks' && <>
       <div className="row section-title">
         <div>
-          <h2>Volunteer Pickup Queue</h2>
-          <small>Approved mission assignments synchronized from AWS</small>
+          <h2>Your pickups</h2>
+          <small>DEMO · Fictional destinations</small>
         </div>
         <button type="button" className="secondary" disabled={busy} onClick={() => refresh()}>
           <Icon name="refresh" size={15} />{busy ? 'Refreshing…' : 'Refresh pickups'}
@@ -189,12 +242,9 @@ export function Pickups({ session }) {
       </div>
 
       {scanned && <p className="notice">{scannedTask
-        ? <a href={'#bag=' + scanned}>Open bag {bagCode(scannedTask.bundleId)} · {scannedTask.destination}</a>
+        ? <a href={'#bag=' + scanned} onClick={() => scannedTask.state === 'DELIVERED' && setTab('History')}>Open bag {bagCode(scannedTask.bundleId)} · {scannedTask.destination}</a>
         : 'This label is outdated or unavailable to your account. Check with your coordinator.'}</p>}
-      <details className="card panel">
-        <summary>Submit a field observation</summary>
-        <ObservationForm token={session.token} />
-      </details>
+
       <div className="card volunteer-metrics">
         <div>
           <span className="tile tone1"><Icon name="truck" size={20} /></span>
@@ -214,12 +264,12 @@ export function Pickups({ session }) {
       </div>
 
       <p className="notice">
-        <b>Custody boundary:</b> Confirming collection verifies handoff at the collection point only and never marks beneficiary delivery as complete.
+        Confirm collection when you have the bag. Report handoff separately at the destination.
       </p>
 
       {message && <p role="status" className={'notice' + (stale ? ' warning' : '')}>{message}</p>}
 
-      <div className="work-columns">
+      <div className={mine.length ? "work-columns personal-first" : "work-columns"}>
         <section className="card panel">
           <div className="row">
             <h2>Available Pickups</h2>
@@ -248,7 +298,8 @@ export function Pickups({ session }) {
           )}
         </section>
       </div>
-      <section className="card panel">
+      </>}
+      {tab === 'History' && <section className="card panel">
         <h2>History</h2>
         {!history.length && <p>No handoffs reported yet.</p>}
         {history.map(t => <article key={t.taskId} id={'bag=' + t.labelCode} className="pickup-card">
@@ -258,7 +309,7 @@ export function Pickups({ session }) {
           <strong>Volunteer-reported handoff</strong>
           <small>{formatIstTimestamp(new Date(t.deliveredAt))} · No independent receipt verification</small>
         </article>)}
-      </section>
+      </section>}
     </div>
   )
 }

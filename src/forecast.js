@@ -195,7 +195,8 @@ export function forecastTiming({
 export function forecastForPlace(placeId, forecasts) {
   const forecastId = forecastIdFor(placeId)
   if (!forecastId || !Array.isArray(forecasts)) return null
-  return forecasts.find((entry) => entry && entry.id === forecastId) ?? null
+  return forecasts.find(entry => entry?.id === placeId) ??
+    forecasts.find(entry => entry?.id === forecastId) ?? null
 }
 
 export function overnightMinimumForPlace(placeId, forecasts, options) {

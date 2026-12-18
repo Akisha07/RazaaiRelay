@@ -79,8 +79,8 @@ Resources:
       SupportedIdentityProviders: [COGNITO]
       ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
       PreventUserExistenceErrors: ENABLED
-      CallbackURLs: ['http://localhost:5173/']
-      LogoutURLs: ['http://localhost:5173/']
+      CallbackURLs: ['http://localhost:5173/', 'https://prod.d1p4zfaxkbdasf.amplifyapp.com/']
+      LogoutURLs: ['http://localhost:5173/', 'https://prod.d1p4zfaxkbdasf.amplifyapp.com/']
       AccessTokenValidity: 15
       IdTokenValidity: 15
       RefreshTokenValidity: 1
@@ -150,7 +150,7 @@ Resources:
       Name: RazaaiRelay-pickups
       ProtocolType: HTTP
       CorsConfiguration:
-        AllowOrigins: ['http://localhost:5173']
+        AllowOrigins: ['http://localhost:5173', 'https://prod.d1p4zfaxkbdasf.amplifyapp.com']
         AllowMethods: [GET, POST]
         # missionRequest posts JSON, so content-type must survive preflight.
         AllowHeaders: [authorization, content-type]
@@ -211,6 +211,15 @@ Resources:
     Properties:
       ApiId: !Ref Api
       RouteKey: 'POST /pickups/{taskId}/complete'
+      Target: !Sub integrations/${Integration}
+      AuthorizationType: JWT
+      AuthorizationScopes: [openid]
+      AuthorizerId: !Ref Auth
+  ProblemRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: 'POST /pickups/{taskId}/problem'
       Target: !Sub integrations/${Integration}
       AuthorizationType: JWT
       AuthorizationScopes: [openid]
@@ -361,6 +370,13 @@ Resources:
       Principal: apigateway.amazonaws.com
       Action: lambda:InvokeFunction
       SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/$default/POST/pickups/*/complete
+  InvokeProblem:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Handler
+      Principal: apigateway.amazonaws.com
+      Action: lambda:InvokeFunction
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/$default/POST/pickups/*/problem
   InvokeArrive:
     Type: AWS::Lambda::Permission
     Properties:

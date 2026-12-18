@@ -437,26 +437,25 @@ export function exactMatchOptionsForSite(needRemaining, stockLots, siteId) {
 
 export function rankSitesForCity(state, cityId, forecasts = [], now = Date.now()) {
   const citySites = reliefSitesInCity(cityId)
-  const overnight = overnightMinimumForPlace(citySites[0]?.id, forecasts, { on: now })
-  const forecastLow = overnight?.minimum ?? null
   const freeInCity = cityFreeStockTotal(state.stockLots, cityId)
 
   const rows = citySites.map(site => {
+    const forecastLow = overnightMinimumForPlace(site.id, forecasts, { on: now })?.minimum ?? null
     const latestObs = latestObservationForSite(state.observations, site.id)
     const freshness = latestObs ? getFreshness(latestObs.reportedAt, now, state.thresholds) : null
     const request = requestForSite(state.requests, site.id)
     const needCount = request ? request.needed : (latestObs?.peopleLacking ?? 0)
     const couldCover = Math.min(needCount, freeInCity)
     const unmet = Math.max(0, needCount - couldCover)
-    const verifiedFresh = Boolean(latestObs && latestObs.verification === 'Verified' && freshness?.bucket === 'Fresh')
+    const verifiedFresh = Boolean(latestObs && !latestObs.beforeHandoff && latestObs.verification === 'Verified' && freshness?.bucket === 'Fresh')
     const exposureScore = latestObs ? (EXPOSURE_RANK[latestObs.exposure] ?? 0) : 0
     const peopleCount = latestObs?.peopleLacking ?? 0
 
     const reasons = []
-    reasons.push(verifiedFresh ? 'Verified & fresh report (Tier 1)' : `${latestObs?.verification ?? 'No report'} · ${freshness?.bucket ?? 'No age'} (below Tier 1)`)
-    reasons.push(`${latestObs?.exposure ?? 'Unknown shelter'} exposure (Tier 2)`)
-    reasons.push(`${peopleCount} people lacking blankets (Tier 3)`)
-    if (forecastLow !== null) reasons.push(`City overnight low ${forecastLow.toFixed(1)} °C (Tier 4 tie-break)`)
+    reasons.push(verifiedFresh ? 'Verified & fresh report' : `${latestObs?.verification ?? 'No report'} · ${freshness?.bucket ?? 'No age'}`)
+    reasons.push(`${latestObs?.exposure ?? 'Unknown shelter'} exposure`)
+    reasons.push(`${peopleCount} people lacking blankets`)
+    if (forecastLow !== null) reasons.push(`Overnight low ${forecastLow.toFixed(1)} °C`)
 
     return {
       site,
@@ -488,6 +487,7 @@ export function rankSitesForCity(state, cityId, forecasts = [], now = Date.now()
     return a.site.name.localeCompare(b.site.name)
   })
 
+  const forecastLow = rows.length && rows.every(r => r.forecastLow === rows[0].forecastLow) ? rows[0].forecastLow : null
   const customIds = state.manualOrder?.[cityId]
   if (Array.isArray(customIds) && customIds.length === rows.length) {
     const byId = new Map(rows.map(row => [row.site.id, row]))

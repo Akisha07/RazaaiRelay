@@ -6,7 +6,7 @@ import { getFreshness, HOUR_MS } from '../src/reliefDomain.js'
 const request = { siteId: 'delhi-kashmere-gate', cityId: 'delhi', requestId: 'a', activeCoverageQuantity: 10,
   requestedQuantity: 10, outstandingQuantity: 10, deliveredQuantity: 0 }
 const other = { siteId: 'delhi-sarita-vihar', cityId: 'delhi', uncoveredQuantity: 6 }
-const bag = blankets => ({ taskId: String(blankets), blankets, state: 'AVAILABLE', missionState: 'APPROVED' })
+const bag = blankets => ({ cityId: 'delhi', taskId: String(blankets), blankets, state: 'AVAILABLE', missionState: 'APPROVED' })
 const mission = (missionId, tasks) => ({ missionId, requestId: 'a', state: 'APPROVED', tasks })
 
 test('drift uses outstanding count, separately showing excess active coverage and evidence age', () => {

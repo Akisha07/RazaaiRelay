@@ -109,6 +109,7 @@ export function fieldStore(db, table, requests, cancellation, isConflict) {
       head.verified = false
       details.report = { id: head.latest, sequence: head.sequence, siteId, reportedBy: actor, reporterRole: details.role,
         reportedAt: Date.now(), peopleLacking, exposure, notes, ageBands, verification: 'Unverified' }
+      head.summary = { peopleLacking, exposure, reportedAt: details.report.reportedAt }
       text = 'Reported ' + peopleLacking + ' people lacking blankets · ' + exposure
     } else {
       if (head.latest !== observationId) return conflict('Field evidence changed. Refresh and review the latest report.')
@@ -174,5 +175,17 @@ export function fieldStore(db, table, requests, cancellation, isConflict) {
       return await replay() ?? conflict('Evidence, request or custody changed. Refresh and review again.')
     }
   }
-  return { list, save, activity }
+  // Only aggregate context is returned to volunteers. Never return identities,
+  // free-text notes or history through the pickup endpoint.
+  async function latest(site) {
+    const row = await read(key(site, 'FIELD#HEAD'))
+    if (!row) return null
+    const head = JSON.parse(row.data.S)
+    if (!head.latest) return null
+    const report = head.summary ?? (await history(site)).observations.find(o => o.id === head.latest)
+    if (!report) return null
+    const { peopleLacking, exposure, reportedAt, demo } = report
+    return { peopleLacking, exposure, reportedAt, demo: Boolean(demo), verified: head.verified }
+  }
+  return { list, save, activity, latest }
 }

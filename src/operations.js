@@ -25,9 +25,10 @@ export function findSupplies(options, required) {
   return { ...best, available, shortage: 0, excess: best.total - required }
 }
 
-export function eligibleBundles(options = []) {
+export function eligibleBundles(options = [], cityId) {
   return options
-    .filter(item => item.state === 'AVAILABLE' && item.missionState === null)
+    .filter(item => item.state === 'AVAILABLE' && item.missionState === null &&
+      (!cityId || item.cityId === cityId))
     .sort((a, b) => a.taskId < b.taskId ? -1 : a.taskId > b.taskId ? 1 : 0)
 }
 
@@ -78,6 +79,9 @@ export function validateLinkedMissionSelection(request, bundles = [], selectedTa
   if (matched.length !== selectedTaskIds.length) {
     return { valid: false, coverage: 0, error: 'One or more selected bundles are no longer available.' }
   }
+  if (matched.some(t => t.cityId && t.cityId !== request.cityId)) {
+    return { valid: false, coverage: 0, error: 'Choose bags from the destination city.' }
+  }
   const coverage = matched.reduce((sum, bundle) => sum + bundle.blankets, 0)
   if (coverage > request.uncoveredQuantity) {
     return {
@@ -99,6 +103,7 @@ export function buildLinkedMissionPayload({ request, selectedTaskIds }) {
 }
 
 export function formatEvidenceStatus(evidenceStatus) {
+  if (evidenceStatus === 'DEMO') return 'DEMO · Fictional training request'
   if (evidenceStatus === 'COORDINATOR_ENTERED') return 'Coordinator-entered (not independently verified)'
   return evidenceStatus || 'Unknown'
 }

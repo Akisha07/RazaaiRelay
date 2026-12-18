@@ -15,5 +15,6 @@ export function seedItem(task) {
     bundleId: { S: task.bundleId }, taskId: { S: task.taskId },
     pointId: { S: task.pointId }, blankets: { N: String(task.blankets) },
     state: { S: 'AVAILABLE' },
+    ...(task.cityId && { cityId: { S: task.cityId }, demo: { BOOL: true }, code: { S: task.code } }),
   }
 }

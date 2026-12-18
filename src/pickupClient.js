@@ -234,7 +234,7 @@ async function callJsonApi(url, { token, method, body, fetchImpl, signal, timeou
 // Send only the identities from the reviewed row. Never look up a newer offer
 // to retry an action that was prepared against an older one.
 export async function pickupRequest(token, task, action = 'claim', reason, fetchImpl = globalThis.fetch) {
-  if (!['claim', 'release', 'complete', 'arrive', 'deliver'].includes(action)) throw new Error('Unknown pickup action.')
+  if (!['claim', 'release', 'complete', 'arrive', 'deliver', 'problem'].includes(action)) throw new Error('Unknown pickup action.')
   let body
   if (task) {
     const { taskId, assignmentId, claimId } = task
@@ -243,7 +243,7 @@ export async function pickupRequest(token, task, action = 'claim', reason, fetch
     }
     body = { assignmentId }
     if (action !== 'claim') body.claimId = claimId
-    if (action === 'release') body.reason = reason
+    if (action === 'release' || action === 'problem') body.reason = reason
     if (action === 'arrive' || action === 'deliver') body.labelCode = task.labelCode
   }
   const path = task ? '/' + encodeURIComponent(task.taskId) + '/' + action : ''

@@ -27,6 +27,7 @@ export function Missions({
   mode = 'demo',
   demoState,
   liveAwsData = null,
+  requests = [],
   awsBusy = false,
   awsMessage = '',
   awsMessageWarn = false,
@@ -53,11 +54,14 @@ export function Missions({
       ...missions.filter(m => m.state === 'CANCELLED').reverse(),
     ]
 
-    const statusCounts = {
-      Draft: missions.filter(m => m.state === 'DRAFT').length,
-      Approved: missions.filter(m => m.state === 'APPROVED').length,
-      Cancelled: missions.filter(m => m.state === 'CANCELLED').length,
+    function phase(m) {
+      if (m.state === 'CANCELLED') return 'Cancelled'
+      if (m.state === 'DRAFT') return 'Draft'
+      if (m.progress.total && m.progress.delivered === m.progress.total) return 'Completed'
+      return m.progress.claimed ? 'In delivery' : 'Open for volunteers'
     }
+    const statusCounts = {}
+    for (const m of missions) statusCounts[phase(m)] = (statusCounts[phase(m)] || 0) + 1
 
     return (
       <div className="phase1-stack">
@@ -65,10 +69,10 @@ export function Missions({
           <div className="row section-title">
             <div>
               <div className="row wrap-actions">
-                <h2 id="missions-heading">Live AWS Missions &amp; Custody</h2>
-                <span className="pill">Live AWS Backend</span>
+                <h2 id="missions-heading">Missions and bags</h2>
+                <span className="pill">Team</span>
               </div>
-              <small>Approve draft missions to release pickups to volunteers, monitor custody, or cancel unclaimed missions.</small>
+              <small>Draft reserves bags. Approval opens them to volunteers. In delivery starts with a claim. Completed means volunteers reported every handoff.</small>
             </div>
             <div className="row wrap-actions">
               {Object.entries(statusCounts).map(([label, count]) => (
@@ -77,7 +81,7 @@ export function Missions({
               <button type="button" className="secondary compact-btn" onClick={() => setPrinting(true)}>Package labels</button>
               {onRefreshAws && (
                 <button type="button" className="secondary compact-btn" disabled={awsBusy} onClick={onRefreshAws}>
-                  <Icon name="refresh" size={13} /> {awsBusy ? 'Refreshing…' : 'Refresh AWS'}
+                  <Icon name="refresh" size={13} /> {awsBusy ? 'Refreshing…' : 'Refresh'}
                 </button>
               )}
             </div>
@@ -86,10 +90,11 @@ export function Missions({
           {awsMessage && <p className={'notice' + (awsMessageWarn ? ' warning' : '')} role="status">{awsMessage}</p>}
 
           {ordered.length === 0 ? (
-            <p className="notice">No live AWS missions recorded yet. Open a relief site under Sites to create one when free stock is available.</p>
+            <p className="notice">No missions recorded yet. Open a relief site under Sites to create one when free stock is available.</p>
           ) : (
             <div className="mission-progress-grid">
               {ordered.map(mission => {
+                const deadline = requests.find(r => r.requestId === mission.requestId)?.deliverBy
                 const draft = mission.state === 'DRAFT'
                 const cancelled = mission.state === 'CANCELLED'
                 const { claimed, total, pickedUp, delivered = 0 } = mission.progress
@@ -103,13 +108,16 @@ export function Missions({
                     <div className="row">
                       <div>
                         <h3>{mission.destination === 'park' ? 'Park (Legacy live record)' : mission.destination}</h3>
-                        <small>{mission.siteId ? `Linked to ${mission.destination} request` : 'Legacy unlinked live mission'}</small>
+                        <small>Deliver by · {deadline ? formatIstTimestamp(new Date(deadline)) : "Not specified"}</small>
                       </div>
                       <span className={'pill' + (cancelled ? ' neutral-pill' : draft ? ' warning' : '')}>
-                        {cancelled ? 'Cancelled' : draft ? 'Draft' : total && delivered === total ? 'Handoff reported' : total && pickedUp === total ? 'Collected' : 'Approved'}
+                        {phase(mission)}
                       </span>
                     </div>
 
+                    {mission.tasks.filter(t => t.issue).map(t => <p key={t.taskId} className="notice warning">
+                      Bag {bagCode(t.bundleId)} · Reported problem · {t.issue} · {formatIstTimestamp(new Date(t.issueAt))}
+                    </p>)}
                     <p>
                       {cancelled
                         ? 'Cancelled · Blankets returned to Free at collection point'
@@ -143,10 +151,10 @@ export function Missions({
                           <div className="parcel" key={task.taskId}>
                             <div className="custody-detail">
                               <b>Bag {bagCode(task.bundleId)} · {pointArea(task.pointId)} · {task.blankets} blankets</b>
-                              {task.owner && <small>Claimed by {task.owner}</small>}
-                              {task.pickedUpAt && <small>Collected by {task.owner} · {formatIstTimestamp(new Date(task.pickedUpAt))}</small>}
+                              {task.owner && <small>Claimed by volunteer</small>}
+                              {task.pickedUpAt && <small>Collected by volunteer · {formatIstTimestamp(new Date(task.pickedUpAt))}</small>}
                               {task.arrivedAt && <small>Arrival reported · {formatIstTimestamp(new Date(task.arrivedAt))}</small>}
-                              {task.deliveredAt && <small>Handoff reported by {task.deliveredBy} · {formatIstTimestamp(new Date(task.deliveredAt))}</small>}
+                              {task.deliveredAt && <small>Handoff reported by volunteer · {formatIstTimestamp(new Date(task.deliveredAt))}</small>}
                             </div>
                             <span className="pill neutral-pill">{plainPickupStep(task, draft)}</span>
                           </div>
@@ -169,7 +177,7 @@ export function Missions({
                         <small>Locked. Only uncollected claims can be released.</small>
                       )}
                       <button type="button" className="secondary compact-btn" onClick={() => onInspectSupplies?.('all')}>
-                        Inspect stock ledger
+                        View supplies
                       </button>
                     </div>
                   </article>

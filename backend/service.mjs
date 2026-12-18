@@ -1,7 +1,9 @@
+import { regionalPoints, regionalTasks } from './places.mjs'
+import { siteCities } from './requests.mjs'
 import { destinationWrites, labelCode } from './handoff.mjs'
 import { fieldStore } from './field.mjs'
 import { randomUUID } from 'node:crypto'
-import { points, tasks } from './catalog.mjs'
+import { points as legacyPoints, tasks as legacyTasks } from './catalog.mjs'
 import { requestStore, validateRequest, validSite } from './requests.mjs'
 
 const BUNDLE_STATES = ['AVAILABLE', 'CLAIMED', 'PICKED_UP', 'DELIVERED']
@@ -72,7 +74,7 @@ function pickupBody(event, action) {
   const fields = ['assignmentId']
   if (action !== 'claim') fields.push('claimId')
   if (action === 'deliver' || action === 'arrive') fields.push('labelCode')
-  if (action === 'release') fields.push('reason')
+  if (action === 'release' || action === 'problem') fields.push('reason')
   const body = parsed.value
   if (Object.keys(body).some(key => !fields.includes(key)) ||
       !validId(body.assignmentId) || (action !== 'claim' && !validId(body.claimId))) {
@@ -90,6 +92,7 @@ function checkItem(task, item) {
   const mission = item?.missionId?.S
   if (item?.taskId?.S !== task.taskId || item.bundleId?.S !== task.bundleId ||
       item.pointId?.S !== task.pointId || item.blankets?.N !== String(task.blankets) ||
+      (task.cityId && (item.cityId?.S !== task.cityId || item.code?.S !== task.code || !item.demo?.BOOL)) ||
       !BUNDLE_STATES.includes(state) ||
       (item.arrivedAt && (!['PICKED_UP', 'DELIVERED'].includes(state) || item.arrivedBy?.S !== item.owner?.S)) ||
       (state === 'DELIVERED' ? (!item.owner?.S || !item.claimId || !item.assignmentId || phase !== 'APPROVED' ||
@@ -132,6 +135,8 @@ function parseGroups(rawGroups) {
 }
 
 export function createHandler(db, table, clientId, missionsTable = null, coordinatorGroup = null, reliefTable = null) {
+  const tasks = reliefTable ? [...legacyTasks, ...regionalTasks] : legacyTasks
+  const points = reliefTable ? [...legacyPoints, ...regionalPoints] : legacyPoints
   const requests = requestStore(db, reliefTable)
   const key = task => ({ TableName: table, Key: { bundleId: { S: task.bundleId } } })
   const read = async task => (await db.getItem({ ...key(task), ConsistentRead: true })).Item
@@ -188,6 +193,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         taskId: task.taskId, bundleId: task.bundleId, pointId: task.pointId,
         blankets: task.blankets, state: row.state, owner: row.item.owner?.S ?? null,
         labelCode: labelCode(missionItem, task),
+        issue: row.item.issue?.S, issueAt: row.item.issueAt?.S,
         pickedUpAt: row.item.pickedUpAt?.S ?? null,
         arrivedAt: row.item.arrivedAt?.S ?? null,
         deliveredAt: row.item.deliveredAt?.S ?? null, deliveredBy: row.item.deliveredBy?.S ?? null,
@@ -227,12 +233,11 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
   // claimed and picked up always sum to the point's total.
   function inventoryView(rows) {
     const blankets = group => group.reduce((sum, row) => sum + row.task.blankets, 0)
-    return points.map(point => {
+    return points.filter(point => !point.cityId || rows.some(r => r.task.pointId === point.id)).map(point => {
       const atPoint = rows.filter(row => row.task.pointId === point.id)
       const phase = row => row.item.missionState?.S
       return {
-        id: point.id,
-        name: point.name,
+        ...point,
         total: blankets(atPoint),
         available: blankets(atPoint.filter(row => row.state === 'AVAILABLE' && !phase(row))),
         reserved: blankets(atPoint.filter(row => row.state === 'AVAILABLE' && phase(row) === 'DRAFT')),
@@ -246,6 +251,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
 
   function optionsView(rows) {
     return rows.map(row => ({
+      ...(row.task.cityId && { cityId: row.task.cityId }),
       taskId: row.task.taskId,
       bundleId: row.task.bundleId,
       pointId: row.task.pointId,
@@ -408,10 +414,18 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
 
       if (event.routeKey === 'GET /pickups') {
         const destinations = new Map()
-        const pickups = await Promise.all(tasks.map(async task => {
+        const contexts = new Map()
+        async function contextFor(link) {
+          const [[request], latest] = await Promise.all([requests.list(link.siteId), field.latest(link.siteId)])
+          if (request?.requestId !== link.requestId) throw Error('Request changed')
+          return { siteId: link.siteId, deliverBy: request.deliverBy ?? null, latest }
+        }
+        const pickups = (await Promise.all(tasks.map(async task => {
           const item = await read(task)
+          if (task.cityId && !item) return null
           const state = checkItem(task, item)
           const mine = item.owner?.S === subject
+          let context = {}
           let destination = null
           let missionLabel, code
           if (missionsTable && item.missionState?.S === 'APPROVED' && (state === 'AVAILABLE' || mine)) {
@@ -420,14 +434,19 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             const mission = await destinations.get(id)
             if (mission?.state?.S !== 'APPROVED' || !missionTaskList(mission).includes(task) ||
                 !mission.destination?.S?.trim()) throw new Error('Inconsistent pickup destination')
+            const link = missionLink(mission)
+            if (link && reliefTable) {
+              if (!contexts.has(id)) contexts.set(id, contextFor(link))
+              context = await contexts.get(id)
+            }
             destination = mission.destination.S
             code = labelCode(mission, task)
             missionLabel = mission.createdAt?.S ? mission.createdAt.S.slice(0, 16).replace('T', ' ') + ' UTC' : '· legacy'
           }
           return {
             ...task,
-            state, destination, mine, ...(missionLabel && { missionLabel, labelCode: code }),
-            ...(mine && { pickedUpAt: item.pickedUpAt?.S, arrivedAt: item.arrivedAt?.S, deliveredAt: item.deliveredAt?.S }),
+            ...context, state, destination, mine, ...(missionLabel && { missionLabel, labelCode: code }),
+            ...(mine && { issue: item.issue?.S, pickedUpAt: item.pickedUpAt?.S, arrivedAt: item.arrivedAt?.S, deliveredAt: item.deliveredAt?.S }),
             ...(state === 'AVAILABLE' && item.missionState?.S === 'APPROVED' || mine && item.missionId
               ? { assignmentId: assignmentOf(item) } : {}),
             ...(mine && item.claimId ? { claimId: item.claimId.S } : {}),
@@ -435,8 +454,8 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
               ? item.recoveryReason?.S ?? null : null,
             missionState: item.missionState?.S ?? null,
           }
-        }))
-        const collectionPoints = points.map(point => ({
+        }))).filter(Boolean)
+        const collectionPoints = points.filter(p => !p.cityId || pickups.some(t => t.pointId === p.id)).map(point => ({
           ...point,
           available: pickups.filter(p => p.pointId === point.id && p.state === 'AVAILABLE' &&
             p.missionState === 'APPROVED').reduce((sum, p) => sum + p.blankets, 0),
@@ -532,6 +551,34 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         }
       }
 
+      if (event.routeKey === 'POST /pickups/{taskId}/problem') {
+        const task = tasks.find(t => t.taskId === event.pathParameters?.taskId)
+        if (!task) return reply(404, { message: 'Unknown bag.' })
+        const parsed = pickupBody(event, 'problem')
+        if (parsed.error) return reply(400, { message: parsed.error })
+        const { assignmentId, claimId, reason } = parsed.value
+        if (!['Delayed', 'Destination inaccessible', 'Package damaged'].includes(reason)) {
+          return reply(400, { message: 'Choose a problem.' })
+        }
+        try {
+          await custody(task, {
+            ...key(task),
+            ConditionExpression: '#state = :picked AND #owner = :actor AND assignmentId = :assignment AND claimId = :claim AND missionState = :approved AND #mission <> :empty AND (attribute_not_exists(#issue) OR #issue <> :reason)',
+            UpdateExpression: 'SET #issue = :reason, issueAt = :now',
+            ExpressionAttributeNames: { '#state': 'state', '#owner': 'owner', '#mission': 'missionId', '#issue': 'issue' },
+            ExpressionAttributeValues: {
+              ':picked': { S: 'PICKED_UP' }, ':actor': { S: subject }, ':assignment': { S: assignmentId },
+              ':claim': { S: claimId }, ':approved': { S: 'APPROVED' }, ':empty': { S: '' },
+              ':reason': { S: reason }, ':now': { S: new Date().toISOString() },
+            },
+          }, 'Problem reported · ' + reason)
+          return reply(200, { state: 'PICKED_UP', issue: reason })
+        } catch (error) {
+          if (!missionConflict(error)) throw error
+          return reply(409, { message: 'Already reported or custody changed. Refresh your tasks.' })
+        }
+      }
+
       // Collection is NOT delivery to a beneficiary. The authenticated owner
       // alone may confirm physical collection; once collected it cannot be
       // released or reassigned through the volunteer interface.
@@ -614,7 +661,11 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       if (event.routeKey === 'GET /missions') {
         const denied = requireCoordinator()
         if (denied) return denied
-        const rows = await Promise.all(tasks.map(readBundle))
+        // Regional packages are optional until the reviewed manifest is provisioned.
+        const rows = (await Promise.all(tasks.map(async task => {
+          const item = await read(task)
+          return task.cityId && !item ? null : { task, item, state: checkItem(task, item) }
+        }))).filter(Boolean)
         const missionItems = await scanMissions()
         const missions = missionItems.map(item => missionView(item, rows))
           .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '') ||
@@ -651,6 +702,9 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           }
           const task = tasks.find(t => t.taskId === taskId)
           if (!task) return reply(400, { message: 'Unknown pickup task.' })
+          if (task.cityId && (!linked || task.cityId !== siteCities[siteId])) {
+            return reply(400, { message: 'Choose packages from the destination city and link the site request.' })
+          }
           selected.push(task)
         }
 

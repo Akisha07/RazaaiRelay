@@ -1,0 +1,1097 @@
+{
+  "region": "ap-southeast-2",
+  "stack": "razaai-pickups-demo",
+  "anchor": "2026-12-18T11:30:00.000Z",
+  "tables": {
+    "TableName": "razaai-pickups-410c03d0-f9fb-11f1-8e59-02ffc2147a8b",
+    "ReliefTableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O"
+  },
+  "points": [
+    {
+      "id": "delhi-narela-collection-hub",
+      "area": "Narela Collection Point",
+      "cityId": "delhi",
+      "latitude": 28.8527,
+      "longitude": 77.0929,
+      "name": "DEMO · Narela Collection Point, Delhi"
+    },
+    {
+      "id": "delhi-okhla-collection-hub",
+      "area": "Sarita Vihar Collection Point",
+      "cityId": "delhi",
+      "latitude": 28.535,
+      "longitude": 77.275,
+      "name": "DEMO · Sarita Vihar Collection Point, Delhi"
+    },
+    {
+      "id": "mumbai-marol-collection-hub",
+      "area": "Andheri East Collection Point",
+      "cityId": "mumbai",
+      "latitude": 19.1096,
+      "longitude": 72.879,
+      "name": "DEMO · Andheri East Collection Point, Mumbai"
+    },
+    {
+      "id": "mumbai-wadala-collection-hub",
+      "area": "Wadala Collection Point",
+      "cityId": "mumbai",
+      "latitude": 19.017,
+      "longitude": 72.856,
+      "name": "DEMO · Wadala Collection Point, Mumbai"
+    }
+  ],
+  "batches": [
+    {
+      "name": "delhi-kashmere-gate",
+      "marker": {
+        "PK": {
+          "S": "DEMO#winter26-v1-delhi-kashmere-gate"
+        },
+        "SK": {
+          "S": "APPLIED"
+        }
+      },
+      "writes": [
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#delhi-kashmere-gate"
+              },
+              "SK": {
+                "S": "REQUEST#ACTIVE"
+              },
+              "requestId": {
+                "S": "request-winter26-v1-delhi-kashmere-gate"
+              },
+              "siteId": {
+                "S": "delhi-kashmere-gate"
+              },
+              "requestedQuantity": {
+                "N": "10"
+              },
+              "createdBy": {
+                "S": "DEMO coordinator"
+              },
+              "cityId": {
+                "S": "delhi"
+              },
+              "latitude": {
+                "N": "28.6667"
+              },
+              "longitude": {
+                "N": "77.2433"
+              },
+              "demo": {
+                "BOOL": true
+              },
+              "label": {
+                "S": "DEMO · Kashmere Gate - Transit overpass camp (fictional)"
+              },
+              "createdAt": {
+                "S": "2026-12-18T10:30:00.000Z"
+              },
+              "clientRequestId": {
+                "S": "winter26-v1-delhi-kashmere-gate"
+              },
+              "activeCoverageQuantity": {
+                "N": "0"
+              },
+              "deliveredQuantity": {
+                "N": "0"
+              },
+              "deliverBy": {
+                "S": "2026-12-18T19:30:00.000Z"
+              },
+              "status": {
+                "S": "OPEN"
+              },
+              "evidenceStatus": {
+                "S": "DEMO"
+              },
+              "version": {
+                "N": "1"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "CREATE_REQUEST#winter26-v1-delhi-kashmere-gate"
+              },
+              "SK": {
+                "S": "RESULT"
+              },
+              "requestId": {
+                "S": "request-winter26-v1-delhi-kashmere-gate"
+              },
+              "siteId": {
+                "S": "delhi-kashmere-gate"
+              },
+              "requestedQuantity": {
+                "N": "10"
+              },
+              "createdBy": {
+                "S": "DEMO coordinator"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#delhi-kashmere-gate"
+              },
+              "SK": {
+                "S": "FIELD#HEAD"
+              },
+              "revision": {
+                "S": "winter26-v1-delhi-kashmere-gate"
+              },
+              "data": {
+                "S": "{\"latest\":\"winter26-v1-delhi-kashmere-gate\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":10,\"exposure\":\"Outdoors\",\"reportedAt\":1797589800000,\"demo\":true}}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#delhi-kashmere-gate"
+              },
+              "SK": {
+                "S": "LOG#winter26-v1-delhi-kashmere-gate-observe"
+              },
+              "data": {
+                "S": "{\"id\":\"winter26-v1-delhi-kashmere-gate-observe\",\"action\":\"observe\",\"siteId\":\"delhi-kashmere-gate\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797589800000,\"report\":{\"peopleLacking\":10,\"exposure\":\"Outdoors\",\"reportedAt\":1797589800000,\"demo\":true,\"siteId\":\"delhi-kashmere-gate\",\"sequence\":1,\"id\":\"winter26-v1-delhi-kashmere-gate\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":1,\"band6to17\":2,\"band18to59\":5,\"band60plus\":2,\"notRecorded\":0},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 10 people lacking blankets\"}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#delhi-kashmere-gate"
+              },
+              "SK": {
+                "S": "LOG#winter26-v1-delhi-kashmere-gate-verify"
+              },
+              "data": {
+                "S": "{\"id\":\"winter26-v1-delhi-kashmere-gate-verify\",\"action\":\"verify\",\"siteId\":\"delhi-kashmere-gate\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-delhi-kashmere-gate\",\"at\":1797590400000,\"text\":\"DEMO · Simulated coordinator review\"}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "DEMO#winter26-v1-delhi-kashmere-gate"
+              },
+              "SK": {
+                "S": "APPLIED"
+              },
+              "digest": {
+                "S": "6fdee00159d83be489fbd551d1226b56a0bf8e1d2967e6b50b113608299eb903"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "delhi-sarita-vihar",
+      "marker": {
+        "PK": {
+          "S": "DEMO#winter26-v1-delhi-sarita-vihar"
+        },
+        "SK": {
+          "S": "APPLIED"
+        }
+      },
+      "writes": [
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#delhi-sarita-vihar"
+              },
+              "SK": {
+                "S": "REQUEST#ACTIVE"
+              },
+              "requestId": {
+                "S": "request-winter26-v1-delhi-sarita-vihar"
+              },
+              "siteId": {
+                "S": "delhi-sarita-vihar"
+              },
+              "requestedQuantity": {
+                "N": "6"
+              },
+              "createdBy": {
+                "S": "DEMO coordinator"
+              },
+              "cityId": {
+                "S": "delhi"
+              },
+              "latitude": {
+                "N": "28.51"
+              },
+              "longitude": {
+                "N": "77.29"
+              },
+              "demo": {
+                "BOOL": true
+              },
+              "label": {
+                "S": "DEMO · Sarita Vihar - Outer corridor cluster (fictional)"
+              },
+              "createdAt": {
+                "S": "2026-12-18T08:30:00.000Z"
+              },
+              "clientRequestId": {
+                "S": "winter26-v1-delhi-sarita-vihar"
+              },
+              "activeCoverageQuantity": {
+                "N": "0"
+              },
+              "deliveredQuantity": {
+                "N": "0"
+              },
+              "deliverBy": {
+                "S": "2026-12-18T19:30:00.000Z"
+              },
+              "status": {
+                "S": "OPEN"
+              },
+              "evidenceStatus": {
+                "S": "DEMO"
+              },
+              "version": {
+                "N": "1"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "CREATE_REQUEST#winter26-v1-delhi-sarita-vihar"
+              },
+              "SK": {
+                "S": "RESULT"
+              },
+              "requestId": {
+                "S": "request-winter26-v1-delhi-sarita-vihar"
+              },
+              "siteId": {
+                "S": "delhi-sarita-vihar"
+              },
+              "requestedQuantity": {
+                "N": "6"
+              },
+              "createdBy": {
+                "S": "DEMO coordinator"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#delhi-sarita-vihar"
+              },
+              "SK": {
+                "S": "FIELD#HEAD"
+              },
+              "revision": {
+                "S": "winter26-v1-delhi-sarita-vihar"
+              },
+              "data": {
+                "S": "{\"latest\":\"winter26-v1-delhi-sarita-vihar\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":6,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797582600000,\"demo\":true}}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#delhi-sarita-vihar"
+              },
+              "SK": {
+                "S": "LOG#winter26-v1-delhi-sarita-vihar-observe"
+              },
+              "data": {
+                "S": "{\"id\":\"winter26-v1-delhi-sarita-vihar-observe\",\"action\":\"observe\",\"siteId\":\"delhi-sarita-vihar\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797582600000,\"report\":{\"peopleLacking\":6,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797582600000,\"demo\":true,\"siteId\":\"delhi-sarita-vihar\",\"sequence\":1,\"id\":\"winter26-v1-delhi-sarita-vihar\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":0,\"band6to17\":1,\"band18to59\":3,\"band60plus\":1,\"notRecorded\":1},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 6 people lacking blankets\"}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#delhi-sarita-vihar"
+              },
+              "SK": {
+                "S": "LOG#winter26-v1-delhi-sarita-vihar-verify"
+              },
+              "data": {
+                "S": "{\"id\":\"winter26-v1-delhi-sarita-vihar-verify\",\"action\":\"verify\",\"siteId\":\"delhi-sarita-vihar\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-delhi-sarita-vihar\",\"at\":1797583200000,\"text\":\"DEMO · Simulated coordinator review\"}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "DEMO#winter26-v1-delhi-sarita-vihar"
+              },
+              "SK": {
+                "S": "APPLIED"
+              },
+              "digest": {
+                "S": "b1ecf2b1655ca74823d81b51cdd1eada5f25ded374ec67567ab78bb055329aba"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "mumbai-andheri-east",
+      "marker": {
+        "PK": {
+          "S": "DEMO#winter26-v1-mumbai-andheri-east"
+        },
+        "SK": {
+          "S": "APPLIED"
+        }
+      },
+      "writes": [
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-andheri-east"
+              },
+              "SK": {
+                "S": "REQUEST#ACTIVE"
+              },
+              "requestId": {
+                "S": "request-winter26-v1-mumbai-andheri-east"
+              },
+              "siteId": {
+                "S": "mumbai-andheri-east"
+              },
+              "requestedQuantity": {
+                "N": "5"
+              },
+              "createdBy": {
+                "S": "DEMO coordinator"
+              },
+              "cityId": {
+                "S": "mumbai"
+              },
+              "latitude": {
+                "N": "19.1136"
+              },
+              "longitude": {
+                "N": "72.8697"
+              },
+              "demo": {
+                "BOOL": true
+              },
+              "label": {
+                "S": "DEMO · Andheri East - Station footbridge cluster (fictional)"
+              },
+              "createdAt": {
+                "S": "2026-12-18T09:30:00.000Z"
+              },
+              "clientRequestId": {
+                "S": "winter26-v1-mumbai-andheri-east"
+              },
+              "activeCoverageQuantity": {
+                "N": "0"
+              },
+              "deliveredQuantity": {
+                "N": "0"
+              },
+              "deliverBy": {
+                "S": "2026-12-18T19:30:00.000Z"
+              },
+              "status": {
+                "S": "OPEN"
+              },
+              "evidenceStatus": {
+                "S": "DEMO"
+              },
+              "version": {
+                "N": "1"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "CREATE_REQUEST#winter26-v1-mumbai-andheri-east"
+              },
+              "SK": {
+                "S": "RESULT"
+              },
+              "requestId": {
+                "S": "request-winter26-v1-mumbai-andheri-east"
+              },
+              "siteId": {
+                "S": "mumbai-andheri-east"
+              },
+              "requestedQuantity": {
+                "N": "5"
+              },
+              "createdBy": {
+                "S": "DEMO coordinator"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-andheri-east"
+              },
+              "SK": {
+                "S": "FIELD#HEAD"
+              },
+              "revision": {
+                "S": "winter26-v1-mumbai-andheri-east"
+              },
+              "data": {
+                "S": "{\"latest\":\"winter26-v1-mumbai-andheri-east\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":5,\"exposure\":\"Outdoors\",\"reportedAt\":1797586200000,\"demo\":true}}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-andheri-east"
+              },
+              "SK": {
+                "S": "LOG#winter26-v1-mumbai-andheri-east-observe"
+              },
+              "data": {
+                "S": "{\"id\":\"winter26-v1-mumbai-andheri-east-observe\",\"action\":\"observe\",\"siteId\":\"mumbai-andheri-east\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797586200000,\"report\":{\"peopleLacking\":5,\"exposure\":\"Outdoors\",\"reportedAt\":1797586200000,\"demo\":true,\"siteId\":\"mumbai-andheri-east\",\"sequence\":1,\"id\":\"winter26-v1-mumbai-andheri-east\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":1,\"band6to17\":0,\"band18to59\":2,\"band60plus\":2,\"notRecorded\":0},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 5 people lacking blankets\"}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-andheri-east"
+              },
+              "SK": {
+                "S": "LOG#winter26-v1-mumbai-andheri-east-verify"
+              },
+              "data": {
+                "S": "{\"id\":\"winter26-v1-mumbai-andheri-east-verify\",\"action\":\"verify\",\"siteId\":\"mumbai-andheri-east\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-mumbai-andheri-east\",\"at\":1797586800000,\"text\":\"DEMO · Simulated coordinator review\"}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "DEMO#winter26-v1-mumbai-andheri-east"
+              },
+              "SK": {
+                "S": "APPLIED"
+              },
+              "digest": {
+                "S": "398fa2a92b4c6f641f2d67ee8793d61afd38b9605fc73cebbcc63a128fa8d9ab"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "mumbai-kurla",
+      "marker": {
+        "PK": {
+          "S": "DEMO#winter26-v1-mumbai-kurla"
+        },
+        "SK": {
+          "S": "APPLIED"
+        }
+      },
+      "writes": [
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-kurla"
+              },
+              "SK": {
+                "S": "REQUEST#ACTIVE"
+              },
+              "requestId": {
+                "S": "request-winter26-v1-mumbai-kurla"
+              },
+              "siteId": {
+                "S": "mumbai-kurla"
+              },
+              "requestedQuantity": {
+                "N": "3"
+              },
+              "createdBy": {
+                "S": "DEMO coordinator"
+              },
+              "cityId": {
+                "S": "mumbai"
+              },
+              "latitude": {
+                "N": "19.0726"
+              },
+              "longitude": {
+                "N": "72.8845"
+              },
+              "demo": {
+                "BOOL": true
+              },
+              "label": {
+                "S": "DEMO · Kurla - Terminus open-air site (fictional)"
+              },
+              "createdAt": {
+                "S": "2026-12-17T20:30:00.000Z"
+              },
+              "clientRequestId": {
+                "S": "winter26-v1-mumbai-kurla"
+              },
+              "activeCoverageQuantity": {
+                "N": "0"
+              },
+              "deliveredQuantity": {
+                "N": "0"
+              },
+              "deliverBy": {
+                "S": "2026-12-18T19:30:00.000Z"
+              },
+              "status": {
+                "S": "OPEN"
+              },
+              "evidenceStatus": {
+                "S": "DEMO"
+              },
+              "version": {
+                "N": "1"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "CREATE_REQUEST#winter26-v1-mumbai-kurla"
+              },
+              "SK": {
+                "S": "RESULT"
+              },
+              "requestId": {
+                "S": "request-winter26-v1-mumbai-kurla"
+              },
+              "siteId": {
+                "S": "mumbai-kurla"
+              },
+              "requestedQuantity": {
+                "N": "3"
+              },
+              "createdBy": {
+                "S": "DEMO coordinator"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-kurla"
+              },
+              "SK": {
+                "S": "FIELD#HEAD"
+              },
+              "revision": {
+                "S": "winter26-v1-mumbai-kurla"
+              },
+              "data": {
+                "S": "{\"latest\":\"winter26-v1-mumbai-kurla\",\"sequence\":1,\"verified\":false,\"summary\":{\"peopleLacking\":3,\"exposure\":\"Indoors\",\"reportedAt\":1797539400000,\"demo\":true}}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-kurla"
+              },
+              "SK": {
+                "S": "LOG#winter26-v1-mumbai-kurla-observe"
+              },
+              "data": {
+                "S": "{\"id\":\"winter26-v1-mumbai-kurla-observe\",\"action\":\"observe\",\"siteId\":\"mumbai-kurla\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797539400000,\"report\":{\"peopleLacking\":3,\"exposure\":\"Indoors\",\"reportedAt\":1797539400000,\"demo\":true,\"siteId\":\"mumbai-kurla\",\"sequence\":1,\"id\":\"winter26-v1-mumbai-kurla\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":true},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 3 people lacking blankets\"}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "DEMO#winter26-v1-mumbai-kurla"
+              },
+              "SK": {
+                "S": "APPLIED"
+              },
+              "digest": {
+                "S": "72d2d6ebd97492e13204fdf9430e34d08eb857dd953f8e93258ee4fe607fd75c"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "mumbai-worli",
+      "marker": {
+        "PK": {
+          "S": "DEMO#winter26-v1-mumbai-worli"
+        },
+        "SK": {
+          "S": "APPLIED"
+        }
+      },
+      "writes": [
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-worli"
+              },
+              "SK": {
+                "S": "REQUEST#ACTIVE"
+              },
+              "requestId": {
+                "S": "request-winter26-v1-mumbai-worli"
+              },
+              "siteId": {
+                "S": "mumbai-worli"
+              },
+              "requestedQuantity": {
+                "N": "9"
+              },
+              "createdBy": {
+                "S": "DEMO coordinator"
+              },
+              "cityId": {
+                "S": "mumbai"
+              },
+              "latitude": {
+                "N": "19.005"
+              },
+              "longitude": {
+                "N": "72.81"
+              },
+              "demo": {
+                "BOOL": true
+              },
+              "label": {
+                "S": "DEMO · Worli - Seaface shelter cluster (fictional)"
+              },
+              "createdAt": {
+                "S": "2026-12-17T06:30:00.000Z"
+              },
+              "clientRequestId": {
+                "S": "winter26-v1-mumbai-worli"
+              },
+              "activeCoverageQuantity": {
+                "N": "0"
+              },
+              "deliveredQuantity": {
+                "N": "0"
+              },
+              "deliverBy": {
+                "S": "2026-12-18T19:30:00.000Z"
+              },
+              "status": {
+                "S": "OPEN"
+              },
+              "evidenceStatus": {
+                "S": "DEMO"
+              },
+              "version": {
+                "N": "1"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "CREATE_REQUEST#winter26-v1-mumbai-worli"
+              },
+              "SK": {
+                "S": "RESULT"
+              },
+              "requestId": {
+                "S": "request-winter26-v1-mumbai-worli"
+              },
+              "siteId": {
+                "S": "mumbai-worli"
+              },
+              "requestedQuantity": {
+                "N": "9"
+              },
+              "createdBy": {
+                "S": "DEMO coordinator"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-worli"
+              },
+              "SK": {
+                "S": "FIELD#HEAD"
+              },
+              "revision": {
+                "S": "winter26-v1-mumbai-worli"
+              },
+              "data": {
+                "S": "{\"latest\":\"winter26-v1-mumbai-worli\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":9,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797489000000,\"demo\":true}}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-worli"
+              },
+              "SK": {
+                "S": "LOG#winter26-v1-mumbai-worli-observe"
+              },
+              "data": {
+                "S": "{\"id\":\"winter26-v1-mumbai-worli-observe\",\"action\":\"observe\",\"siteId\":\"mumbai-worli\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797489000000,\"report\":{\"peopleLacking\":9,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797489000000,\"demo\":true,\"siteId\":\"mumbai-worli\",\"sequence\":1,\"id\":\"winter26-v1-mumbai-worli\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":1,\"band6to17\":2,\"band18to59\":4,\"band60plus\":1,\"notRecorded\":1},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 9 people lacking blankets\"}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "SITE#mumbai-worli"
+              },
+              "SK": {
+                "S": "LOG#winter26-v1-mumbai-worli-verify"
+              },
+              "data": {
+                "S": "{\"id\":\"winter26-v1-mumbai-worli-verify\",\"action\":\"verify\",\"siteId\":\"mumbai-worli\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-mumbai-worli\",\"at\":1797489600000,\"text\":\"DEMO · Simulated coordinator review\"}"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "DEMO#winter26-v1-mumbai-worli"
+              },
+              "SK": {
+                "S": "APPLIED"
+              },
+              "digest": {
+                "S": "596585011fc15d095d034e90dfccc5a48aebe04b99b2e230fffdde8ca1b73f9b"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "inventory",
+      "marker": {
+        "PK": {
+          "S": "DEMO#winter26-v1-inventory"
+        },
+        "SK": {
+          "S": "APPLIED"
+        }
+      },
+      "writes": [
+        {
+          "Put": {
+            "TableName": "razaai-pickups-410c03d0-f9fb-11f1-8e59-02ffc2147a8b",
+            "Item": {
+              "bundleId": {
+                "S": "demo26-bag-D6A"
+              },
+              "taskId": {
+                "S": "demo26-pick-D6A"
+              },
+              "pointId": {
+                "S": "delhi-narela-collection-hub"
+              },
+              "blankets": {
+                "N": "6"
+              },
+              "state": {
+                "S": "AVAILABLE"
+              },
+              "cityId": {
+                "S": "delhi"
+              },
+              "demo": {
+                "BOOL": true
+              },
+              "code": {
+                "S": "D6A"
+              },
+              "latitude": {
+                "N": "28.8527"
+              },
+              "longitude": {
+                "N": "77.0929"
+              },
+              "pointName": {
+                "S": "DEMO · Narela Collection Point, Delhi"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(bundleId)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-410c03d0-f9fb-11f1-8e59-02ffc2147a8b",
+            "Item": {
+              "bundleId": {
+                "S": "demo26-bag-D4B"
+              },
+              "taskId": {
+                "S": "demo26-pick-D4B"
+              },
+              "pointId": {
+                "S": "delhi-okhla-collection-hub"
+              },
+              "blankets": {
+                "N": "4"
+              },
+              "state": {
+                "S": "AVAILABLE"
+              },
+              "cityId": {
+                "S": "delhi"
+              },
+              "demo": {
+                "BOOL": true
+              },
+              "code": {
+                "S": "D4B"
+              },
+              "latitude": {
+                "N": "28.535"
+              },
+              "longitude": {
+                "N": "77.275"
+              },
+              "pointName": {
+                "S": "DEMO · Sarita Vihar Collection Point, Delhi"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(bundleId)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-410c03d0-f9fb-11f1-8e59-02ffc2147a8b",
+            "Item": {
+              "bundleId": {
+                "S": "demo26-bag-M5C"
+              },
+              "taskId": {
+                "S": "demo26-pick-M5C"
+              },
+              "pointId": {
+                "S": "mumbai-marol-collection-hub"
+              },
+              "blankets": {
+                "N": "5"
+              },
+              "state": {
+                "S": "AVAILABLE"
+              },
+              "cityId": {
+                "S": "mumbai"
+              },
+              "demo": {
+                "BOOL": true
+              },
+              "code": {
+                "S": "M5C"
+              },
+              "latitude": {
+                "N": "19.1096"
+              },
+              "longitude": {
+                "N": "72.879"
+              },
+              "pointName": {
+                "S": "DEMO · Andheri East Collection Point, Mumbai"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(bundleId)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-410c03d0-f9fb-11f1-8e59-02ffc2147a8b",
+            "Item": {
+              "bundleId": {
+                "S": "demo26-bag-M3D"
+              },
+              "taskId": {
+                "S": "demo26-pick-M3D"
+              },
+              "pointId": {
+                "S": "mumbai-wadala-collection-hub"
+              },
+              "blankets": {
+                "N": "3"
+              },
+              "state": {
+                "S": "AVAILABLE"
+              },
+              "cityId": {
+                "S": "mumbai"
+              },
+              "demo": {
+                "BOOL": true
+              },
+              "code": {
+                "S": "M3D"
+              },
+              "latitude": {
+                "N": "19.017"
+              },
+              "longitude": {
+                "N": "72.856"
+              },
+              "pointName": {
+                "S": "DEMO · Wadala Collection Point, Mumbai"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(bundleId)"
+          }
+        },
+        {
+          "Put": {
+            "TableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O",
+            "Item": {
+              "PK": {
+                "S": "DEMO#winter26-v1-inventory"
+              },
+              "SK": {
+                "S": "APPLIED"
+              },
+              "digest": {
+                "S": "7da6f1e99240f4a71e3df6911e46d721177e75c9906074ff6cac00d91586df6a"
+              }
+            },
+            "ConditionExpression": "attribute_not_exists(PK)"
+          }
+        }
+      ]
+    }
+  ]
+}

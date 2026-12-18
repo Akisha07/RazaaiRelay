@@ -10,7 +10,14 @@ export function ObservationForm({ token, siteId, onSaved, onCancel }) {
   const [unknown, setUnknown] = useState(true)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [subtotal, setSubtotal] = useState(0)
+  const [total, setTotal] = useState('')
   const pending = useRef(null)
+  function countAges(e) {
+    const fields = new FormData(e.currentTarget)
+    setSubtotal(Object.keys(labels).reduce((n, k) => n + Number(fields.get(k)), 0))
+    setTotal(fields.get('total'))
+  }
   async function submit(e) {
     e.preventDefault()
     if (busy) return
@@ -30,6 +37,8 @@ export function ObservationForm({ token, siteId, onSaved, onCancel }) {
       await fieldRequest(token, { ...body, clientRequestId: pending.current.id })
       pending.current = null
       form.reset()
+      setTotal('')
+      setSubtotal(0)
       setUnknown(true)
       setMessage('Report saved. Awaiting coordinator verification.')
       await onSaved?.()
@@ -37,8 +46,10 @@ export function ObservationForm({ token, siteId, onSaved, onCancel }) {
       setMessage(err.message + ' Retry unchanged to avoid duplicates.')
     } finally { setBusy(false) }
   }
-  return <form className="inline-subform" onSubmit={submit}>
-    <h4>Submit field observation</h4>
+  return <form className="inline-subform field-entry" onChange={countAges} onSubmit={submit}>
+    <fieldset disabled={busy}>
+    <h3>Report blanket needs</h3>
+    <small>DEMO · Fictional locations. Use group counts only.</small>
     {!siteId && <label>Relief site<select name="site" required defaultValue="">
       <option value="">Choose site</option>
       {RELIEF_SITES.map(s => <option key={s.id} value={s.id}>{s.city} · {s.displayName}</option>)}
@@ -49,13 +60,17 @@ export function ObservationForm({ token, siteId, onSaved, onCancel }) {
         <option value="">Choose exposure</option>{EXPOSURE_OPTIONS.map(x => <option key={x}>{x}</option>)}
       </select></label>
     </div>
-    <label className="checkbox-inline"><input type="checkbox" checked={unknown} onChange={e => setUnknown(e.target.checked)} />Age breakdown unknown</label>
+    <label className="checkbox-inline"><input type="checkbox" checked={unknown} onChange={e => setUnknown(e.target.checked)} />Age breakdown · Not recorded (uncheck to add ages)</label>
     {!unknown && <div className="age-input-grid">{Object.entries(labels).map(([k, label]) =>
       <label key={k}>{label}<input name={k} type="number" min="0" defaultValue="0" required /></label>)}</div>}
+    {!unknown && <p aria-live="polite" className={subtotal === Number(total) ? 'notice' : 'notice warning'}>
+      Age subtotal {subtotal} of {total || 0}. {subtotal !== Number(total) && 'Include everyone once, including people whose age was not recorded.'}
+    </p>}
     <label>Notes (omit personal details)<input name="notes" maxLength={500} /></label>
+    </fieldset>
     {message && <p className="notice" role="status">{message}</p>}
     <div className="row wrap-actions">
-      <button disabled={busy}>Save field report</button>
+      <button disabled={busy}>{busy ? 'Saving…' : 'Save field report'}</button>
       {onCancel && <button type="button" className="secondary" disabled={busy} onClick={onCancel}>Cancel</button>}
     </div>
   </form>
@@ -74,7 +89,7 @@ export function DriftPanel({ request, retained, history, data, requests, busy, s
   const [confirmed, setConfirmed] = useState(false)
   const target = input === '' ? NaN : Number(input)
   const plan = adjustment(request, data, target, requests)
-  const uncertain = latest && (latest.verification !== 'Verified' || freshness.bucket !== 'Fresh')
+  const uncertain = latest && (latest.beforeHandoff || latest.verification !== 'Verified' || freshness.bucket !== 'Fresh')
   const changed = target !== request.requestedQuantity || Boolean(deadline && deadline !== currentDeadline)
   function approve() {
     save({ ...(deadline && deadline !== currentDeadline && { deliverBy: new Date(deadline + '+05:30').toISOString() }),
@@ -89,8 +104,8 @@ export function DriftPanel({ request, retained, history, data, requests, busy, s
         {change.surplus > 0 && ' Active missions cover ' + change.surplus + ' more than reported.'}</p>
     </div>}
     {retained && <p className="notice">{retained.text}</p>}
-    {uncertain && <p className="notice warning">Confirm this count before changing demand. The latest report is {latest.verification.toLowerCase()} and {freshness.bucket.toLowerCase()}.</p>}
-    <p>Reserved at hubs <b>{plan.reserved}</b> (including {plan.claimed} claimed) · With volunteers <b>{plan.collected}</b> · Delivered {request.deliveredQuantity} · Free across hubs {plan.free}</p>
+    {latest?.beforeHandoff ? <p className="notice">This count predates a reported handoff. Get a new count to reassess unmet need.</p> : uncertain && <p className="notice warning">Confirm this count before changing demand. The latest report is {latest.verification.toLowerCase()} and {freshness.bucket.toLowerCase()}.</p>}
+    <p>Reserved at hubs <b>{plan.reserved}</b> (including {plan.claimed} claimed) · With volunteers <b>{plan.collected}</b> · Delivered {request.deliveredQuantity} · Free in this city {plan.free}</p>
     {plan.active.map(m => <p key={m.missionId}>{bags(m.tasks)} · {m.state.toLowerCase()} · {
       m.tasks.every(t => t.state === 'AVAILABLE') ? 'Eligible for whole-mission cancellation' :
       'Locked as one mission · ' + m.tasks.map(t => bagCode(t.bundleId) + ' ' + ({ DELIVERED: 'handoff reported', PICKED_UP: 'collected', CLAIMED: 'claimed', AVAILABLE: 'reserved' })[t.state]).join(', ')

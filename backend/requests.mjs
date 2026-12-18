@@ -47,7 +47,8 @@ function requestView(item, siteId) {
       ![activeCoverageQuantity, deliveredQuantity].every(n => Number.isSafeInteger(n) && n >= 0) ||
       activeCoverageQuantity + deliveredQuantity > requestedQuantity ||
       !item.createdBy?.S || !Number.isFinite(Date.parse(item.createdAt?.S)) ||
-      item.status?.S !== 'OPEN' || item.evidenceStatus?.S !== 'COORDINATOR_ENTERED') {
+      item.status?.S !== 'OPEN' || !(item.evidenceStatus?.S === 'COORDINATOR_ENTERED' ||
+        (item.demo?.BOOL && item.evidenceStatus?.S === 'DEMO'))) {
     throw new Error('Inconsistent relief request')
   }
   const outstandingQuantity = Math.max(0, requestedQuantity - deliveredQuantity)

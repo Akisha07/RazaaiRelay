@@ -1,12 +1,12 @@
 import { useState, useRef } from 'react'
-import { RELIEF_SITES, getReliefSite } from './geography'
+import { mergeConfiguredPlaces, getReliefSite } from './geography'
 import { EXPOSURE_OPTIONS, validateObservationDraft } from './reliefDomain'
 import { adjustment, bagCode, drift } from './drift'
 import { fieldRequest } from './pickupClient'
 
 const labels = { band0to5: '0–5', band6to17: '6–17', band18to59: '18–59', band60plus: '60+', notRecorded: 'Not recorded' }
 
-export function ObservationForm({ token, onExpired, siteId, onSaved, onCancel }) {
+export function ObservationForm({ places, token, onExpired, siteId, onSaved, onCancel }) {
   const [unknown, setUnknown] = useState(true)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -53,7 +53,7 @@ export function ObservationForm({ token, onExpired, siteId, onSaved, onCancel })
     <small>DEMO · Fictional locations. Use group counts only.</small>
     {!siteId && <label>Relief site<select name="site" required defaultValue="">
       <option value="">Choose site</option>
-      {RELIEF_SITES.map(s => <option key={s.id} value={s.id}>{s.city} · {s.displayName}</option>)}
+      {mergeConfiguredPlaces(places).sites.map(s => <option key={s.id} value={s.id}>{s.city} · {s.displayName}</option>)}
     </select></label>}
     <div className="form-row-2">
       <label>People lacking blankets<input name="total" type="number" min="0" max="100000" required /></label>

@@ -58,6 +58,15 @@ export function scannedLabel() {
   return /^#bag=([A-F0-9]{8})$/.exec(window.location.hash)?.[1] ?? ''
 }
 
+// Keep the permanent fragment across refresh. Never turn a scan into a
+// mission-code fragment, which would also prefill the handoff input.
+export function openBundleActions(task, setTab) {
+  setTab(task.state === 'DELIVERED' ? 'History' : 'Tasks')
+  window.requestAnimationFrame(() => {
+    document.getElementById('bag=' + task.labelCode)?.scrollIntoView({ block: 'center' })
+  })
+}
+
 export function scannedBundle() {
   return /^#bundle=([a-zA-Z0-9_-]{1,64})$/.exec(window.location.hash)?.[1] ?? ''
 }

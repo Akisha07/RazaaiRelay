@@ -7,7 +7,7 @@ import { ObservationForm } from './FieldPanel'
 import { bagCode } from './drift'
 import { useState, useEffect } from 'react'
 import { Icon } from './Art'
-import { pickupRequest, scannedLabel, scannedBundle } from './pickupClient'
+import { openBundleActions, pickupRequest, scannedLabel, scannedBundle } from './pickupClient'
 import { volunteerTasks, custodyStage, missingCustody } from './operations'
 import { useOperations } from './useOperations'
 
@@ -259,7 +259,7 @@ export function Pickups({ session }) {
           className={tab === name ? '' : 'secondary'} onClick={() => setTab(name)}>{name}</button>)}
       </nav>
       <div hidden={tab !== 'Report'}>
-        <ObservationForm onExpired={session.onExpired} token={session.token} onSaved={() => refresh()} />
+        <ObservationForm places={data.places} onExpired={session.onExpired} token={session.token} onSaved={() => refresh()} />
       </div>
       {tab === 'Profile' && <section className="card panel"><h2>My profile</h2>
         <p>Team role · <b>{session.role}</b></p>
@@ -324,9 +324,9 @@ export function Pickups({ session }) {
                 )}
                 <div className="row wrap-actions">
                   {actionable && (
-                    <a className="secondary" href={'#bag=' + bundleTask.labelCode} onClick={() => bundleTask.state === 'DELIVERED' && setTab('History')}>
+                    <button type="button" className="secondary" onClick={() => openBundleActions(bundleTask, setTab)}>
                       Open bag actions
-                    </a>
+                    </button>
                   )}
                   <button type="button" className="secondary" onClick={() => { window.history.replaceState(null, '', window.location.pathname + window.location.search); setScannedId('') }}>
                     Dismiss QR view

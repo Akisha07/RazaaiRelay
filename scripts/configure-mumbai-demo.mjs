@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { COLLECTION_POINT_DATA, PLACES_CONFIG_KEY, RELIEF_SITE_DATA, regionalTasks } from '../backend/places.mjs'
+import { COLLECTION_POINT_DATA, PLACES_CONFIG_KEY, normalizeConfiguredPlaces, RELIEF_SITE_DATA, regionalTasks } from '../backend/places.mjs'
 import { activeRequestKey } from '../backend/requests.mjs'
 import { digest, region, stack, tables } from './demo-data.mjs'
 
@@ -128,6 +128,7 @@ export function buildMumbaiConfigPlan({
     cityId: 'mumbai',
     demo: true,
   }
+  if (['M6K', 'M4P', 'C8T'].includes(code)) throw new Error('Bag code already identifies a historical bag.')
   if (SEEDED_TASK_IDS.has(task.taskId) || SEEDED_BUNDLE_IDS.has(task.bundleId)) {
     throw new Error(`Bag code "${code}" collides with existing seeded regional inventory (${task.bundleId}).`)
   }
@@ -214,6 +215,9 @@ export function buildMumbaiConfigPlan({
   }
 
   const config = { sites: [site], points: [point], tasks: [task] }
+  if (!normalizeConfiguredPlaces(config).sites.length || SEEDED_POINT_IDS.has(siteId)) {
+    throw new Error('Choose a distinct destination with at least two letters or digits in its generated ID.')
+  }
   const markerKey = { PK: S(`DEMO#mumbai-field-${code}`), SK: S('APPLIED') }
   const configDigest = createHash('sha256').update(JSON.stringify(config)).digest('hex')
 
@@ -270,10 +274,11 @@ export function parseArgs(argv) {
     const flag = token.slice(2)
     if (['dry-run', 'allow-any-coords'].includes(flag)) {
       args[flag] = true
-    } else if (i + 1 < argv.length) {
+    } else if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
       args[flag] = argv[++i]
-    }
+    } else throw Error('Missing value for ' + token)
   }
+  if (args['dry-run'] && Object.hasOwn(args, 'apply-approved')) throw Error('Dry run and apply cannot be combined.')
   return args
 }
 

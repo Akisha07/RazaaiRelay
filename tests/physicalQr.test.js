@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createDemoFixture } from '../scripts/demo-fixture.mjs'
-import { buildMumbaiConfigPlan, provisionMumbaiConfig } from '../scripts/configure-mumbai-demo.mjs'
+import { buildLinkedMissionPayload, eligibleBundles, validateLinkedMissionSelection } from '../src/operations.js'
+import { buildMumbaiConfigPlan, parseArgs, provisionMumbaiConfig } from '../scripts/configure-mumbai-demo.mjs'
 import { tables } from '../scripts/demo-data.mjs'
 import { adjustment, bagCode } from '../src/drift.js'
 import { mergeConfiguredPlaces, getReliefSite, mapsUrl, CITY_WEATHER_LOCATIONS } from '../src/geography.js'
@@ -24,6 +25,31 @@ let loadSeq = 0
 function loadClient() {
   return import('data:text/javascript,' + encodeURIComponent(source) + '#qr-' + ++loadSeq)
 }
+
+test('Mumbai preflight rejects ambiguous commands, unusable slugs and historical bag aliases', () => {
+  const inputs = { hubName: 'Sample Gate', hubLat: 19.05, hubLon: 72.82, siteName: 'Sample Square', siteLat: 19.04, siteLon: 72.84 }
+  assert.throws(() => parseArgs(['--dry-run', '--apply-approved', 'example']), /cannot be combined/)
+  assert.throws(() => parseArgs(['--request-qty', '--dry-run']), /Missing value/)
+  assert.throws(() => buildMumbaiConfigPlan({ ...inputs, siteName: 'A!' }), /distinct destination/)
+  assert.throws(() => buildMumbaiConfigPlan({ ...inputs, bagCode: 'M6K' }), /historical bag/)
+})
+
+test('bundle action navigation retains identity across reload without prefilling the mission code', async t => {
+  const location = new URL(redirect + '#bundle=demo26-bag-M6F')
+  let target, tab
+  globalThis.window = { location, requestAnimationFrame: callback => callback() }
+  globalThis.document = { getElementById: id => ({ scrollIntoView: () => { target = id } }) }
+  t.after(() => { delete globalThis.window; delete globalThis.document })
+  const client = await loadClient()
+  for (const state of ['PICKED_UP', 'DELIVERED']) {
+    client.openBundleActions({ state, labelCode: 'ABCD1234' }, value => { tab = value })
+    assert.equal(tab, state === 'DELIVERED' ? 'History' : 'Tasks')
+    assert.equal(target, 'bag=ABCD1234')
+    const reloaded = await loadClient()
+    assert.equal(reloaded.scannedBundle(), 'demo26-bag-M6F')
+    assert.equal(reloaded.scannedLabel(), '')
+  }
+})
 
 test('Build A: permanent #bundle= QR survives Cognito PKCE signIn and rejects malformed fragments', async t => {
   const storage = new Map()
@@ -333,12 +359,11 @@ test('Build C: configurable Mumbai field demo validates labels, persists safely,
   // Pre-provisioned request at configured Site B is already present (no duplicate POST needed)
   const customReq = await f.request(customSiteId)
   assert.equal(customReq.requestedQuantity, 6)
-  const missionId = await f.open({
-    siteId: customSiteId,
-    requestId: customReq.requestId,
-    expectedRequestVersion: customReq.version,
-    taskIds: [plan.config.tasks[0].taskId],
-  })
+  const live = await f.send('GET /missions')
+  const choices = eligibleBundles(live.options, 'mumbai')
+  const selectedTaskIds = [plan.config.tasks[0].taskId]
+  assert.equal(validateLinkedMissionSelection(customReq, choices, selectedTaskIds).valid, true)
+  const missionId = await f.open(buildLinkedMissionPayload({ request: customReq, selectedTaskIds }))
   assert.ok(missionId)
 
   const pickupsRes = await f.send('GET /pickups', undefined, undefined, 'mumbai-vol')
@@ -366,6 +391,10 @@ test('Build C: configurable Mumbai field demo validates labels, persists safely,
 
   // Frontend geography, directions & city Open-Meteo weather integration work with dynamic places
   const merged = mergeConfiguredPlaces(pickupsRes.places)
+  assert.ok(merged.sites.some(s => s.id === customSiteId && s.city === 'Mumbai'))
+  await f.send('POST /field', { action: 'observe', siteId: customSiteId, clientRequestId: 'custom-recount',
+    peopleLacking: 0, exposure: 'Outdoors', ageBands: { unknown: true }, notes: '' }, undefined, 'mumbai-vol')
+  assert.ok((await f.send('GET /field')).observations.some(o => o.siteId === customSiteId && o.peopleLacking === 0))
   const resolvedSite = getReliefSite(customSiteId, merged.sites)
   assert.ok(resolvedSite)
   assert.match(mapsUrl(resolvedSite), /19\.0419/)

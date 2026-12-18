@@ -1,23 +1,71 @@
 const api = import.meta.env?.VITE_PICKUP_API
 const login = import.meta.env?.VITE_PICKUP_LOGIN
 const client = import.meta.env?.VITE_PICKUP_CLIENT
-const redirect = 'http://localhost:5173/'
+const DEFAULT_REDIRECT = 'http://localhost:5173/'
 const key = 'razaai-pickup-pkce'
-export const configured = /^https:\/\/[a-z0-9]+\.execute-api\.ap-southeast-2\.amazonaws\.com$/.test(api)
-  && /^https:\/\/[a-z0-9-]+\.auth\.ap-southeast-2\.amazoncognito\.com$/.test(login)
-  && /^[a-z0-9]{10,}$/.test(client || '')
-  && typeof window !== 'undefined'
-  && window.location.origin + '/' === redirect
+const switchKey = 'razaai-pickup-switch-account'
+
+export function resolveRedirectConfig(rawRedirect = import.meta.env?.VITE_PICKUP_REDIRECT) {
+  const trimmed = typeof rawRedirect === 'string' ? rawRedirect.trim() : ''
+  const candidate = trimmed || DEFAULT_REDIRECT
+  try {
+    const parsed = new URL(candidate)
+    const isLocalhost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'
+    if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLocalhost)) {
+      return { valid: false, redirectUri: null, origin: null, pathname: '/' }
+    }
+    if (parsed.search || parsed.hash) {
+      return { valid: false, redirectUri: null, origin: null, pathname: '/' }
+    }
+    const pathname = parsed.pathname || '/'
+    return {
+      valid: true,
+      redirectUri: parsed.origin + pathname,
+      origin: parsed.origin,
+      pathname,
+    }
+  } catch {
+    return { valid: false, redirectUri: null, origin: null, pathname: '/' }
+  }
+}
+
+export function isPickupConfigured({
+  apiUrl = api,
+  loginUrl = login,
+  clientId = client,
+  rawRedirect = import.meta.env?.VITE_PICKUP_REDIRECT,
+  browserLocation = typeof window !== 'undefined' ? window.location : null,
+} = {}) {
+  const redirectConfig = resolveRedirectConfig(rawRedirect)
+  if (!redirectConfig.valid || !browserLocation) return false
+  const currentPath = browserLocation.pathname || '/'
+  return /^https:\/\/[a-z0-9]+\.execute-api\.ap-southeast-2\.amazonaws\.com$/.test(apiUrl || '')
+    && /^https:\/\/[a-z0-9-]+\.auth\.ap-southeast-2\.amazoncognito\.com$/.test(loginUrl || '')
+    && /^[a-z0-9]{10,}$/.test(clientId || '')
+    && browserLocation.origin + currentPath === redirectConfig.redirectUri
+}
+
+const redirectConfig = resolveRedirectConfig()
+export const configuredRedirect = redirectConfig.redirectUri || DEFAULT_REDIRECT
+const redirect = redirectConfig.redirectUri
+export const configured = isPickupConfigured()
 
 function base64url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 }
 
+export function scannedLabel() {
+  return /^#bag=([A-F0-9]{8})$/.exec(window.location.hash)?.[1] ?? ''
+}
+
 export async function signIn() {
+  if (!redirectConfig.valid || !redirect) {
+    throw new Error('OAuth redirect is not configured for this origin.')
+  }
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  sessionStorage.setItem(key, JSON.stringify({ state, verifier }))
+  sessionStorage.setItem(key, JSON.stringify({ state, verifier, bag: scannedLabel() }))
   const params = new URLSearchParams({
     response_type: 'code', scope: 'openid', client_id: client, redirect_uri: redirect,
     state, code_challenge: base64url(new Uint8Array(digest)), code_challenge_method: 'S256',
@@ -26,13 +74,58 @@ export async function signIn() {
 }
 
 export function signOut() {
+  if (!redirect) return
+  try {
+    sessionStorage.removeItem(switchKey)
+  } catch {
+    // Ignore storage errors on sign-out.
+  }
   window.location.assign(login + '/logout?' + new URLSearchParams({ client_id: client, logout_uri: redirect }))
+}
+
+export function switchAccount() {
+  if (!redirect) return
+  try {
+    sessionStorage.setItem(switchKey, '1')
+  } catch {
+    // Ignore storage errors when switching accounts.
+  }
+  window.location.assign(login + '/logout?' + new URLSearchParams({ client_id: client, logout_uri: redirect }))
+}
+
+export function consumeSwitchAccountIntent() {
+  if (typeof window === 'undefined') return false
+  try {
+    const flagged = sessionStorage.getItem(switchKey) === '1'
+    if (flagged) sessionStorage.removeItem(switchKey)
+    return flagged
+  } catch {
+    return false
+  }
+}
+
+export function tokenDisplayName(token) {
+  if (typeof token !== 'string') return null
+  const parts = token.split('.')
+  if (parts.length !== 3) return null
+  try {
+    const padded = parts[1].replaceAll('-', '+').replaceAll('_', '/')
+    const json = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='))
+    const payload = JSON.parse(json)
+    const candidate = payload.name || payload.username || payload['cognito:username']
+    return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : null
+  } catch {
+    return null
+  }
 }
 
 async function exchange() {
   const params = new URLSearchParams(window.location.search)
   if (!params.has('code') && !params.has('error')) return null
-  window.history.replaceState(null, '', '/')
+  window.history.replaceState(null, '', redirectConfig.pathname || '/')
+  if (!redirectConfig.valid || !redirect) {
+    throw new Error('OAuth redirect is not configured for this origin.')
+  }
   const saved = JSON.parse(sessionStorage.getItem(key) || 'null')
   sessionStorage.removeItem(key)
   if (!saved?.state || saved.state !== params.get('state') || !params.get('code')) {
@@ -47,6 +140,8 @@ async function exchange() {
   })
   const body = await response.json()
   if (!response.ok || !body.access_token) throw new Error('Sign-in expired. Please sign in again.')
+  // Restore only a validated public hint after PKCE and state checks.
+  if (/^[A-F0-9]{8}$/.test(saved.bag)) window.history.replaceState(null, '', redirectConfig.pathname + '#bag=' + saved.bag)
   return body.access_token
 }
 
@@ -139,7 +234,7 @@ async function callJsonApi(url, { token, method, body, fetchImpl, signal, timeou
 // Send only the identities from the reviewed row. Never look up a newer offer
 // to retry an action that was prepared against an older one.
 export async function pickupRequest(token, task, action = 'claim', reason, fetchImpl = globalThis.fetch) {
-  if (!['claim', 'release', 'complete'].includes(action)) throw new Error('Unknown pickup action.')
+  if (!['claim', 'release', 'complete', 'arrive', 'deliver'].includes(action)) throw new Error('Unknown pickup action.')
   let body
   if (task) {
     const { taskId, assignmentId, claimId } = task
@@ -149,6 +244,7 @@ export async function pickupRequest(token, task, action = 'claim', reason, fetch
     body = { assignmentId }
     if (action !== 'claim') body.claimId = claimId
     if (action === 'release') body.reason = reason
+    if (action === 'arrive' || action === 'deliver') body.labelCode = task.labelCode
   }
   const path = task ? '/' + encodeURIComponent(task.taskId) + '/' + action : ''
   return callJsonApi((api || '') + '/pickups' + path, {
@@ -177,6 +273,13 @@ export async function missionRequest(
     fetchImpl,
     timeoutMs: fetchImpl === globalThis.fetch ? DEFAULT_TIMEOUT_MS : 0,
     fallbackError: 'Mission service unavailable.',
+  })
+}
+
+export function fieldRequest(token, body, signal) {
+  return callJsonApi((api || '') + '/field', {
+    token, body, signal, method: body ? 'POST' : 'GET', fetchImpl: globalThis.fetch,
+    timeoutMs: DEFAULT_TIMEOUT_MS, fallbackError: 'Field records unavailable.',
   })
 }
 

@@ -1,0 +1,42 @@
+.bag-label {
+  margin: 18px auto;
+  max-width: 178mm;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6mm;
+  background: white;
+  border: 2px dashed #141414;
+  break-inside: avoid;
+}
+.bag-label, .bag-label * { color: #111; overflow-wrap: anywhere }
+.bag-label strong { letter-spacing: .07em }
+.bag-label p { margin: 6px 0 }
+.label-code { font: bold 1.32rem monospace; letter-spacing: .1em }
+.custody-detail { overflow-wrap: anywhere; min-width: 0 }
+.custody-detail small { display: block }
+.destination-step { display: grid; gap: 10px; min-width: 0 }
+.destination-step input { width: 100%; text-transform: uppercase; font-size: 16px }
+.destination-step label { display: grid; gap: 6px }
+@media (max-width: 540px) {
+  .operations .row { flex-wrap: wrap; gap: 8px }
+  .operations .work-columns, .operations .pickup-card { grid-template-columns: minmax(0, 1fr) }
+  .operations .panel, .operations .pickup-card { min-width: 0; overflow-wrap: anywhere }
+  .operations .pickup-card .route { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px }
+  .operations .pickup-card button { white-space: normal; height: auto; min-height: 44px; width: 100% }
+  .operations .volunteer-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px 0 }
+  .operations .volunteer-metrics > div { display: block; border: none; padding: 6px; text-align: center }
+  .operations .volunteer-metrics .tile { display: none }
+  .operations .volunteer-metrics small { display: block }
+}
+@media print {
+  body:has(.package-page) :is(.topbar, .demo-banner, .label-controls),
+  body:has(.package-page) #root > :not(main),
+  body:has(.package-page) main > :not(.package-page) { display: none !important }
+  body:has(.package-page), body:has(.package-page) :is(#root, main, .package-page) {
+    display: block; background: white; margin: 0; padding: 0; box-shadow: none; border: none; width: 100%;
+  }
+  .bag-label { margin: 4mm auto }
+}

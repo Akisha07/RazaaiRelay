@@ -124,9 +124,108 @@ export function overview({ inventory, options }) {
   return {
     total: sum('total'),
     free: sum('available'),
-    committed: options.filter(task => task.missionState === 'DRAFT' || task.missionState === 'APPROVED')
+    committed: options.filter(task => task.state !== 'DELIVERED' && ['DRAFT', 'APPROVED'].includes(task.missionState))
       .reduce((count, task) => count + task.blankets, 0),
     waiting: volunteerTasks(options).available.length,
     claimed: options.filter(task => task.state === 'CLAIMED').length,
+  }
+}
+
+// Enumerate non-empty subsets of free bundles up to maxNeed (never exceeding demand),
+// ranking exact matches first, preferring single collection points, then fewer pickups.
+export function planSupplyCombinations(bundles = [], maxNeed = 0) {
+  if (!Number.isSafeInteger(maxNeed) || maxNeed < 1 || !Array.isArray(bundles) || bundles.length === 0) {
+    return { exact: [], partial: [] }
+  }
+  const sorted = [...bundles].sort((a, b) => (a.taskId < b.taskId ? -1 : a.taskId > b.taskId ? 1 : 0))
+  const candidates = []
+  const capped = sorted.slice(0, 12)
+  const limit = 1 << capped.length
+  for (let mask = 1; mask < limit; mask += 1) {
+    const picked = []
+    let total = 0
+    for (let i = 0; i < capped.length; i += 1) {
+      if (mask & (1 << i)) {
+        picked.push(capped[i])
+        total += capped[i].blankets
+      }
+    }
+    if (total <= maxNeed) {
+      const pointCount = new Set(picked.map(item => item.pointId)).size
+      candidates.push({
+        bundles: picked,
+        total,
+        pointCount,
+        isExact: total === maxNeed,
+        taskIds: picked.map(item => item.taskId),
+      })
+    }
+  }
+  const compare = (a, b) => (
+    (b.total - a.total)
+    || (a.pointCount - b.pointCount)
+    || (a.bundles.length - b.bundles.length)
+    || a.taskIds.join(',').localeCompare(b.taskIds.join(','))
+  )
+  return {
+    exact: candidates.filter(c => c.isExact).sort(compare),
+    partial: candidates.filter(c => !c.isExact).sort(compare),
+  }
+}
+
+/**
+ * Computes mutually exclusive ledger counts for one AWS collection point.
+ * Claimed but uncollected bundles remain Reserved; only PICKED_UP enters With volunteers.
+ */
+export function awsPointLedgerCounts(point = {}) {
+  const free = Number(point.available) || 0
+  const reserved = (Number(point.reserved) || 0) + (Number(point.approved) || 0) + (Number(point.claimed) || 0)
+  const withVolunteers = Number(point.pickedUp) || 0
+  const delivered = Number.isSafeInteger(point.delivered) ? point.delivered : null
+  return {
+    free,
+    reserved,
+    withVolunteers,
+    delivered,
+    knownTotal: free + reserved + withVolunteers + (delivered ?? 0),
+  }
+}
+
+// Derive the four-state ledger strictly from deployed GET /missions data.
+// Preserve unknown delivery counts when connected to a pre-handoff Lambda.
+export function deriveAwsFourStateLedger(liveData) {
+  if (!liveData) return null
+  const inventory = Array.isArray(liveData.inventory) ? liveData.inventory : []
+  const options = Array.isArray(liveData.options) ? liveData.options : []
+  const missions = Array.isArray(liveData.missions) ? liveData.missions : []
+
+  const pointTotals = inventory.map(point => awsPointLedgerCounts(point))
+  const free = pointTotals.reduce((total, point) => total + point.free, 0)
+  const reserved = pointTotals.reduce((total, point) => total + point.reserved, 0)
+  const withVolunteers = pointTotals.reduce((total, point) => total + point.withVolunteers, 0)
+
+  const freeBundles = eligibleBundles(options)
+  const reservedRecords = options.filter(
+    opt => opt.state === 'CLAIMED' || (opt.state === 'AVAILABLE' && ['DRAFT', 'APPROVED'].includes(opt.missionState)),
+  )
+  const delivered = pointTotals.length && pointTotals.every(p => p.delivered !== null)
+    ? pointTotals.reduce((sum, p) => sum + p.delivered, 0) : null
+  const withVolunteerRecords = options.filter(opt => opt.state === 'PICKED_UP')
+
+  return {
+    free,
+    reserved,
+    withVolunteers,
+    delivered,
+    deliveredUnavailableReason: delivered === null ? 'Full reconciliation is not yet supported by this backend.' : null,
+    knownTotal: free + reserved + withVolunteers + (delivered ?? 0),
+    details: {
+      free: freeBundles,
+      reserved: reservedRecords,
+      withVolunteers: withVolunteerRecords,
+      delivered: missions.flatMap(m => (m.tasks ?? []).filter(t => t.state === 'DELIVERED')
+        .map(t => ({ ...t, destination: m.destination }))).sort((a, b) => b.deliveredAt.localeCompare(a.deliveredAt)),
+      missions,
+    },
   }
 }

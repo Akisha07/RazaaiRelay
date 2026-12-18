@@ -343,7 +343,7 @@ test('mission progress reports claims, pickups and stock from the backend', asyn
 
   let view = JSON.parse((await run(asCoordinator(missionList))).body)
   assert.deepEqual(view.missions[0].progress,
-    { total: 2, available: 0, claimed: 0, pickedUp: 0, committed: 10 })
+    { total: 2, available: 0, claimed: 0, pickedUp: 0, delivered: 0, committed: 10 })
   assert.equal(view.options.length, 3)
   assert.equal(view.options.find(option => option.taskId === 'pick-001').missionState, 'DRAFT')
   assert.equal((await run(asCoordinator(missionApprove, { missionId: mission.missionId }))).statusCode, 200)
@@ -362,7 +362,7 @@ test('mission progress reports claims, pickups and stock from the backend', asyn
   const reported = view.missions[0]
   assert.equal(reported.state, 'APPROVED')
   assert.deepEqual(reported.progress,
-    { total: 2, available: 0, claimed: 2, pickedUp: 1, committed: 10 })
+    { total: 2, available: 0, claimed: 2, pickedUp: 1, delivered: 0, committed: 10 })
   assert.equal(reported.tasks.find(task => task.taskId === 'pick-001').owner, 'alice')
   assert.equal(reported.tasks.find(task => task.taskId === 'pick-002').state, 'PICKED_UP')
 
@@ -370,12 +370,12 @@ test('mission progress reports claims, pickups and stock from the backend', asyn
   const maple = view.inventory.find(point => point.id === 'cp-maple')
   assert.deepEqual(maple, {
     id: 'cp-maple', name: 'Maple Community Hall',
-    total: 10, available: 0, reserved: 0, approved: 0, claimed: 6, pickedUp: 4,
+    total: 10, available: 0, reserved: 0, approved: 0, claimed: 6, pickedUp: 4, delivered: 0,
   })
   const cedar = view.inventory.find(point => point.id === 'cp-cedar')
   assert.deepEqual(cedar, {
     id: 'cp-cedar', name: 'Cedar Depot',
-    total: 8, available: 8, reserved: 0, approved: 0, claimed: 0, pickedUp: 0,
+    total: 8, available: 8, reserved: 0, approved: 0, claimed: 0, pickedUp: 0, delivered: 0,
   })
 
   // The volunteer view agrees with the coordinator view.

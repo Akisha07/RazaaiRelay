@@ -185,6 +185,12 @@ export function createFakeDb() {
       applyUpdate(item, request)
     },
 
+    async query({ TableName, ExpressionAttributeValues: values }) {
+      const Items = [...table(TableName).items.values()].filter(item =>
+        item.PK.S === values[':site'].S && item.SK.S.startsWith(values[':prefix'].S))
+      return { Items: clone(Items) }
+    },
+
     async scan({ TableName, Limit, ExclusiveStartKey }) {
       const target = table(TableName)
       const ids = [...target.items.keys()]
@@ -205,6 +211,11 @@ export function createFakeDb() {
       // Every condition is evaluated against current state before any write,
       // so one failure leaves all tables untouched: all-or-nothing.
       const steps = TransactItems.map(entry => {
+        if (entry.ConditionCheck) {
+          const request = entry.ConditionCheck
+          const target = table(request.TableName)
+          return { kind: 'check', target, id: idOf(target, request.Key), request }
+        }
         if (entry.Put) {
           const target = table(entry.Put.TableName)
           const id = idOf(target, entry.Put.Item)
@@ -225,6 +236,7 @@ export function createFakeDb() {
         })
       }
       for (const step of steps) {
+        if (step.kind === 'check') continue
         if (step.kind === 'put') {
           step.target.items.set(step.id, clone(step.request.Item))
         } else {

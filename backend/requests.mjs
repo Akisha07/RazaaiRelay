@@ -43,7 +43,7 @@ function requestView(item, siteId) {
   const version = Number(item.version?.N)
   if (item.siteId?.S !== siteId || item.cityId?.S !== siteCities[siteId] ||
       !item.requestId?.S || !validOperation(item.clientRequestId?.S) ||
-      !validQuantity(requestedQuantity) || !Number.isSafeInteger(version) || version < 1 ||
+      (requestedQuantity !== 0 && !validQuantity(requestedQuantity)) || !Number.isSafeInteger(version) || version < 1 ||
       ![activeCoverageQuantity, deliveredQuantity].every(n => Number.isSafeInteger(n) && n >= 0) ||
       activeCoverageQuantity + deliveredQuantity > requestedQuantity ||
       !item.createdBy?.S || !Number.isFinite(Date.parse(item.createdAt?.S)) ||
@@ -52,6 +52,7 @@ function requestView(item, siteId) {
   }
   const outstandingQuantity = Math.max(0, requestedQuantity - deliveredQuantity)
   return {
+    ...(item.deliverBy?.S && { deliverBy: item.deliverBy.S }),
     requestId: item.requestId.S, siteId, cityId: item.cityId.S,
     requestedQuantity, activeCoverageQuantity, deliveredQuantity, outstandingQuantity,
     uncoveredQuantity: Math.max(0, outstandingQuantity - activeCoverageQuantity),
@@ -106,7 +107,7 @@ export function requestStore(db, table) {
     if (!current) throw new Error('Cannot confirm request outcome')
     if (!operation) return { message: 'This site already has an open relief request.' }
     if (current.requestId !== operation.requestId?.S || current.clientRequestId !== clientRequestId ||
-        current.createdBy !== subject || current.requestedQuantity !== requestedQuantity) {
+        current.createdBy !== subject) {
       throw new Error('Inconsistent request retry record')
     }
     return { request: current }
@@ -114,7 +115,7 @@ export function requestStore(db, table) {
 
   // Build one transaction item, never a standalone write. Creation supplies
   // the coordinator's version. Cancellation uses the latest persisted version.
-  async function coverageChange({ siteId, requestId, expectedRequestVersion }, delta) {
+  async function coverageChange({ siteId, requestId, expectedRequestVersion }, delta, revisedQuantity) {
     if (!table) throw new Error('Relief table is not configured')
     const Key = activeRequestKey(siteId)
     const item = await read(Key)
@@ -129,6 +130,9 @@ export function requestStore(db, table) {
     }
     const next = activeCoverageQuantity + delta
     if (next < 0) return { status: 409, message: 'Request coverage is below this mission’s contribution.' }
+    if (revisedQuantity !== undefined && next + deliveredQuantity > revisedQuantity) {
+      return { status: 409, message: 'Demand cannot fall below delivered and active coverage. Review unclaimed missions. Claimed and collected bags stay locked.' }
+    }
     if (next + deliveredQuantity > requestedQuantity) {
       return { status: 409, message: 'Selected packages exceed uncovered demand.', uncoveredQuantity: request.uncoveredQuantity }
     }
@@ -141,7 +145,8 @@ export function requestStore(db, table) {
       write: {
         Update: {
           TableName: table, Key,
-          UpdateExpression: 'SET #active = :next, #version = :nextVersion',
+          UpdateExpression: 'SET #active = :next, #version = :nextVersion' +
+            (revisedQuantity === undefined ? '' : ', #requested = :revised'),
           ConditionExpression: '#id = :id AND #site = :site AND #status = :open AND #version = :version AND #requested = :requested AND #delivered = :delivered AND #active = :active',
           ExpressionAttributeNames: {
             '#id': 'requestId', '#site': 'siteId', '#status': 'status', '#version': 'version',
@@ -151,6 +156,7 @@ export function requestStore(db, table) {
             ':id': { S: requestId }, ':site': { S: siteId }, ':open': { S: 'OPEN' },
             ':version': item.version, ':requested': item.requestedQuantity,
             ':delivered': item.deliveredQuantity, ':active': item.activeCoverageQuantity,
+            ...(revisedQuantity !== undefined && { ':revised': { N: String(revisedQuantity) } }),
             ':next': { N: String(next) }, ':nextVersion': { N: String(version + 1) },
           },
         },
@@ -158,5 +164,16 @@ export function requestStore(db, table) {
     }
   }
 
-  return { create, list, resolveConflict, coverageChange }
+  async function deliveryChange(link, quantity) {
+    // Reuse the version and all balance predicates. The delivered credit and
+    // active debit share one update, so outstanding falls and uncovered stays put.
+    const result = await coverageChange(link, -quantity)
+    if (result.status) return result
+    const update = result.write.Update
+    update.UpdateExpression += ', #delivered = :credited'
+    update.ExpressionAttributeValues[':credited'] = { N: String(result.request.deliveredQuantity + quantity) }
+    return result
+  }
+
+  return { create, list, resolveConflict, coverageChange, deliveryChange }
 }

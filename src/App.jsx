@@ -1,223 +1,544 @@
-import { configured, finishLogin, loadWorkspace, signIn, signOut } from './pickupClient'
+import {
+  configured,
+  configuredRedirect,
+  consumeSwitchAccountIntent,
+  finishLogin,
+  fieldRequest,
+  loadWorkspace,
+  missionRequest,
+  reliefRequest,
+  signIn,
+  signOut,
+  switchAccount,
+  tokenDisplayName,
+} from './pickupClient'
 import { useEffect, useRef, useState } from 'react'
-import { inventory, sites, initialPlanning, total, recommend, decide } from './plan'
-import { fetchWeather, formatIstTimestamp } from './weather'
+import { fetchWeather } from './weather'
 import { CITY_WEATHER_LOCATIONS } from './geography'
-import { initialReports, stationUpdate } from './reports'
-import { Recommendation } from './Recommendation'
-import { WeatherSection } from './WeatherSection'
+import {
+  buildCreateRequestPayload,
+  buildLinkedMissionPayload,
+  eligibleBundles,
+  formatLinkedMissionConflict,
+} from './operations'
+import { createInitialDemoState } from './reliefDomain'
+import { SitesView } from './SitesView'
+import { SiteDetailView } from './SiteDetailView'
+import { SuppliesView } from './SuppliesView'
 import { Missions } from './Missions'
 import { Pickups } from './Pickups'
-import { AssessmentSection } from './AssessmentSection'
-import { Icon, Winter } from './Art'
+import { Icon } from './Art'
 import './App.css'
 
-function toReadyWeatherState(data) {
-  return {
-    status: 'ready',
-    data,
-    error: null,
-    attemptedAtLabel: data.retrievedAtLabel,
-  }
-}
-
-function toErrorWeatherState(err) {
-  return {
-    status: 'error',
-    data: null,
-    error: err instanceof Error ? err.message : 'Failed to load Open-Meteo weather data.',
-    attemptedAtLabel: formatIstTimestamp(new Date()),
-  }
-}
-
-function subscribeWeatherFetch(signal, onUpdate) {
+function subscribeWeatherFetch(signal, onReady, onError) {
   fetchWeather({ locations: CITY_WEATHER_LOCATIONS, forecastDays: 2, signal }).then(
-    (data) => {
-      if (!signal.aborted) {
-        onUpdate(toReadyWeatherState(data))
-      }
+    data => {
+      if (!signal.aborted) onReady(data)
     },
-    (err) => {
-      if (!signal.aborted && err?.name !== 'AbortError') {
-        onUpdate(toErrorWeatherState(err))
-      }
+    err => {
+      if (!signal.aborted && err?.name !== 'AbortError') onError(err)
     },
   )
 }
 
-function Planning({ session }) {
-  const [page, setPage] = useState(session ? 'Operations' : 'Planning demo')
-  const dialog = useRef(null)
-  const weatherAbortRef = useRef(null)
-  const [plan, setPlan] = useState(initialPlanning)
-  const { approved, needs, version, drift } = plan
+function upsertSiteRequest(items, siteId, fetched) {
+  const withoutSite = items.filter(item => item.siteId !== siteId)
+  return [...withoutSite, ...fetched]
+}
+
+function AboutModal({ open, isAwsMode, onClose }) {
+  if (!open) return null
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="about-demo-title">
+      <div className="modal-card">
+        <div className="row section-title">
+          <h2 id="about-demo-title">About This Demo &amp; Data Sources</h2>
+          <button type="button" className="secondary compact-btn" onClick={onClose}>Close</button>
+        </div>
+        <ul className="plain-list">
+          <li>
+            <b>Mode ({isAwsMode ? 'Live AWS Connected' : 'Offline Local Demo'}):</b>{' '}
+            {isAwsMode
+              ? 'Requests (GET/POST /requests), physical stock & reservations (GET /missions), and mission create/approve/cancel execute against your deployed AWS Lambda & DynamoDB stack in ap-southeast-2.'
+              : 'All requests, missions, and inventory are local browser seed data only.'}
+          </li>
+          <li><b>Field observations</b> {isAwsMode ? 'Signed reports and coordinator checks are stored separately. Coordinator review does not imply independent confirmation.' : 'Local demo snapshots only.'}</li>
+          <li><b>Weather telemetry:</b> Real hourly and 18:00–08:00 IST overnight forecasts come from <a href="https://open-meteo.com/en/docs" target="_blank" rel="noreferrer">Open-Meteo</a>. Weather never modifies blanket counts.</li>
+          <li><b>Public shelter listings:</b> Non-participant public references carry clickable source links and receive zero stock.</li>
+        </ul>
+      </div>
+    </div>
+  )
+}
+
+export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoState, setDemoState }) {
+  const isAwsMode = Boolean(session)
+  const [tab, setTab] = useState('Sites')
+  const [selectedSiteId, setSelectedSiteId] = useState(null)
+  const [suppliesCity, setSuppliesCity] = useState('all')
   const [now, setNow] = useState(Date.now)
-  const [reports, setReports] = useState(() => initialReports(now))
-  const [draft, setDraft] = useState(null)
-  const [notice, setNotice] = useState('')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
+  const [resetNotice, setResetNotice] = useState('')
+
+  const [awsRequestsState, setAwsRequestsState] = useState(() => ({
+    status: isAwsMode ? 'loading' : 'idle',
+    items: [],
+  }))
+  const [field, setField] = useState({ status: 'loading', observations: [], events: [] })
+  const fieldGeneration = useRef(0)
+  const [liveAwsData, setLiveAwsData] = useState(session?.data ?? null)
+  const [awsBusy, setAwsBusy] = useState(false)
+  const [awsMessage, setAwsMessage] = useState('')
+  const [awsMessageWarn, setAwsMessageWarn] = useState(false)
+
+  const weatherAbortRef = useRef(null)
+  const [weather, setWeather] = useState({ status: 'loading', data: null, error: null })
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60000)
     return () => clearInterval(timer)
   }, [])
 
-  const [weather, setWeather] = useState({
-    status: 'loading',
-    data: null,
-    error: null,
-    attemptedAtLabel: null,
-  })
-  const metrics = [
-    ['box', 'Total inventory', inventory],
-    ['people', 'Planning need', total(needs)],
-    ['check', 'Allocated', total(approved)],
-    ['truck', 'Picked up', total(sites.map(site => site.picked))],
-  ]
-
   useEffect(() => {
     const controller = new AbortController()
     weatherAbortRef.current = controller
-    subscribeWeatherFetch(controller.signal, setWeather)
-    return () => {
-      controller.abort()
-    }
+    subscribeWeatherFetch(
+      controller.signal,
+      data => setWeather({ status: 'ready', data, error: null }),
+      err => setWeather({ status: 'error', data: null, error: err?.message || 'Forecast unavailable' }),
+    )
+    return () => controller.abort()
   }, [])
 
-  function handleRefreshWeather() {
-    if (weatherAbortRef.current) {
-      weatherAbortRef.current.abort()
+  useEffect(() => {
+    if (!session?.token) return
+    const controller = new AbortController()
+    const generation = ++fieldGeneration.current
+    fieldRequest(session.token, undefined, controller.signal).then(
+      result => { if (generation === fieldGeneration.current) setField({ ...result, status: 'ready' }) },
+      () => { if (!controller.signal.aborted && generation === fieldGeneration.current) setField({ status: 'error', observations: [], events: [] }) },
+    )
+    reliefRequest(session.token, { signal: controller.signal }).then(
+      res => { if (generation === fieldGeneration.current) setAwsRequestsState({ status: 'ready', items: res.requests ?? [] }) },
+      error => {
+        if (controller.signal.aborted) return
+        if ([401, 403].includes(error.status)) {
+          session.onExpired()
+          return
+        }
+        setAwsRequestsState(prev => ({ status: 'error', items: prev.items }))
+      },
+    )
+    return () => controller.abort()
+  }, [session])
+
+  async function syncLiveAws({ siteId } = {}) {
+    if (!session?.token) return { expired: false, data: liveAwsData, requests: awsRequestsState.items }
+    const generation = ++fieldGeneration.current
+    const [missionsRes, requestsRes, fieldRes] = await Promise.allSettled([
+      missionRequest(session.token),
+      siteId ? reliefRequest(session.token, { siteId }) : reliefRequest(session.token),
+      fieldRequest(session.token),
+    ])
+    if (generation === fieldGeneration.current) {
+      setField(fieldRes.status === 'fulfilled' && missionsRes.status === 'fulfilled'
+        ? { ...fieldRes.value, status: 'ready' }
+        : { status: 'error', observations: [], events: [] })
     }
+
+    let nextData = liveAwsData
+    let nextRequests = awsRequestsState.items
+    for (const res of [missionsRes, requestsRes]) {
+      if (res.status === 'rejected' && [401, 403].includes(res.reason?.status)) {
+        session.onExpired()
+        return { expired: true, data: nextData, requests: nextRequests }
+      }
+    }
+
+    if (missionsRes.status === 'fulfilled') {
+      nextData = missionsRes.value
+      setLiveAwsData(nextData)
+    }
+    if (requestsRes.status === 'fulfilled') {
+      const fetched = requestsRes.value.requests ?? []
+      nextRequests = siteId ? upsertSiteRequest(awsRequestsState.items, siteId, fetched) : fetched
+      setAwsRequestsState({ status: 'ready', items: nextRequests })
+    } else {
+      setAwsRequestsState(prev => ({ status: 'error', items: prev.items }))
+    }
+    return { expired: false, data: nextData, requests: nextRequests }
+  }
+
+  async function handleRefreshAws(siteId) {
+    if (!isAwsMode || awsBusy) return
+    setAwsBusy(true)
+    setAwsMessage('')
+    setAwsMessageWarn(false)
+    try {
+      await syncLiveAws(siteId ? { siteId } : {})
+    } finally {
+      setAwsBusy(false)
+    }
+  }
+
+  async function handleCreateAwsRequest({ siteId, requestedQuantity, clientRequestId }) {
+    if (!session?.token || awsBusy) return null
+    setAwsBusy(true)
+    try {
+      const res = await reliefRequest(session.token, {
+        body: buildCreateRequestPayload({ siteId, requestedQuantity, clientRequestId }),
+      })
+      await syncLiveAws()
+      return {
+        ok: true,
+        message: res.replay
+          ? 'Confirmed existing live AWS relief request.'
+          : 'Live AWS relief request created and saved to DynamoDB.',
+      }
+    } catch (error) {
+      if ([401, 403].includes(error.status)) {
+        session.onExpired()
+        return null
+      }
+      if (error.uncertain) {
+        try {
+          const check = await reliefRequest(session.token, { siteId })
+          const persisted = (check.requests ?? []).find(item => item.clientRequestId === clientRequestId)
+          setAwsRequestsState(prev => ({
+            status: 'ready',
+            items: upsertSiteRequest(prev.items, siteId, check.requests ?? []),
+          }))
+          if (persisted) {
+            return { ok: true, message: 'Verified: live AWS request was persisted.' }
+          }
+        } catch (checkError) {
+          if ([401, 403].includes(checkError.status)) {
+            session.onExpired()
+            return null
+          }
+        }
+        return {
+          ok: false,
+          uncertain: true,
+          message: (error.message || 'Could not confirm request save.') + ' Use Retry same request to safely verify.',
+        }
+      }
+      await syncLiveAws()
+      return { ok: false, uncertain: false, message: error.message || 'Could not create AWS request.' }
+    } finally {
+      setAwsBusy(false)
+    }
+  }
+
+  async function handleCreateAwsMission({ request, selectedTaskIds }) {
+    if (!session?.token || awsBusy) return null
+    setAwsBusy(true)
+    try {
+      const payload = buildLinkedMissionPayload({ request, selectedTaskIds })
+      await missionRequest(session.token, '', payload, 'POST')
+      await syncLiveAws()
+      return { ok: true, message: 'Live AWS Draft mission created. Approve it to release volunteer pickups.' }
+    } catch (error) {
+      if ([401, 403].includes(error.status)) {
+        session.onExpired()
+        return null
+      }
+      const synced = await syncLiveAws()
+      if (synced.expired) return null
+      if (error.status === 409) {
+        const refreshedReq = synced.requests.find(r => r.siteId === request.siteId) ?? null
+        const refreshedFree = eligibleBundles(synced.data?.options)
+        return { ok: false, message: formatLinkedMissionConflict(error, refreshedReq, refreshedFree) }
+      }
+      return {
+        ok: false,
+        message: (error.message || 'Could not confirm mission creation.') + ' Refresh and inspect Missions before acting again.',
+      }
+    } finally {
+      setAwsBusy(false)
+    }
+  }
+
+  async function mutateAwsMission(write, successText) {
+    if (!session?.token || awsBusy) return
+    setAwsBusy(true)
+    setAwsMessage('')
+    setAwsMessageWarn(false)
+    try {
+      await write()
+      setAwsMessage(successText)
+    } catch (error) {
+      if ([401, 403].includes(error.status)) {
+        session.onExpired()
+        return
+      }
+      setAwsMessageWarn(true)
+      setAwsMessage(error.message || 'Could not update AWS mission.')
+    } finally {
+      await syncLiveAws()
+      setAwsBusy(false)
+    }
+  }
+
+  function handleField(body) {
+    return mutateAwsMission(
+      () => fieldRequest(session.token, { ...body, clientRequestId: crypto.randomUUID() }),
+      body.action === 'verify' ? 'Coordinator verification saved.'
+        : body.action === 'keep' ? 'Decision recorded. Demand and custody unchanged.'
+          : 'Revision saved. Review remaining demand and reserve replacement bags separately.',
+    )
+  }
+
+  function handleApproveAwsMission(mission) {
+    mutateAwsMission(
+      () => missionRequest(session.token, '/' + encodeURIComponent(mission.missionId) + '/approve', undefined, 'POST'),
+      `Mission approved for ${mission.destination}. Unclaimed pickups are now visible to volunteers.`,
+    )
+  }
+
+  function handleCancelAwsMission(mission) {
+    if (!window.confirm(`Cancel mission to ${mission.destination}? Unclaimed blankets will return to Free at collection point.`)) return
+    mutateAwsMission(
+      () => missionRequest(session.token, '/' + encodeURIComponent(mission.missionId) + '/cancel', undefined, 'POST'),
+      `Mission cancelled. Unclaimed blankets returned to Free at collection point.`,
+    )
+  }
+
+  function handleRefreshWeather() {
+    weatherAbortRef.current?.abort()
     const controller = new AbortController()
     weatherAbortRef.current = controller
-    setWeather(prev => ({
-      ...prev,
-      status: 'loading',
-      error: null,
-    }))
-    subscribeWeatherFetch(controller.signal, setWeather)
+    setWeather(prev => ({ ...prev, status: 'loading', error: null }))
+    subscribeWeatherFetch(
+      controller.signal,
+      data => setWeather({ status: 'ready', data, error: null }),
+      err => setWeather({ status: 'error', data: null, error: err?.message || 'Forecast unavailable' }),
+    )
   }
 
-  function save(updated, time) {
-    setNotice('')
-    setNow(time)
-    setReports(reports.map(item => item.locationId === updated.locationId ? updated : item))
-    if (draft) setNotice('Observation changed. Request a new recommendation.')
-    setDraft(null)
-  }
+  const displayName = session
+    ? `${session.displayName || 'Coordinator'} - Coordinator`
+    : 'Demo Coordinator - Coordinator'
+  const siteState = isAwsMode ? { ...demoState, observations: field.observations, events: field.events, requests: [] } : demoState
+  const forecasts = weather.status === 'ready' ? weather.data.locations : []
 
-  function requestReview(currentPlan, observations) {
-    const time = Date.now()
-    setNow(time)
-    try {
-      setDraft(recommend(currentPlan, observations, time))
-      setNotice('')
-    } catch (error) {
-      setDraft(null)
-      setNotice(error.message)
-    }
-  }
+  return (
+    <>
+      <header className="topbar">
+        <div className="wrap row">
+          <div className="brand-group">
+            <div className="brand">
+              <span className="tile"><Icon name="layers" size={19} /></span>
+              <span>Razaai<span className="accent">Relay</span></span>
+            </div>
+            <nav className="primary-tabs" aria-label="Coordinator sections">
+              {['Sites', 'Supplies', 'Missions'].map(name => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-current={tab === name && !(name === 'Sites' && selectedSiteId) ? 'page' : tab === name ? 'true' : undefined}
+                  className={tab === name ? 'tab-btn active' : 'tab-btn'}
+                  onClick={() => {
+                    setTab(name)
+                    if (name === 'Sites') setSelectedSiteId(null)
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
+            </nav>
+          </div>
 
-  function review(action) {
-    try {
-      setPlan(decide(plan, draft, reports, Date.now(), action))
-      setNotice(action === 'reject' && draft.changed ? 'Revision rejected. Plan v' + version + ' remains approved.' : '')
-    } catch (error) {
-      setNotice(error.message)
-    }
-    setDraft(null)
-  }
+          <div className="topbar-actions">
+            <span className={isAwsMode ? 'pill' : 'pill neutral-pill'}>
+              {isAwsMode ? 'LIVE AWS' : 'DEMO DATA'}
+            </span>
+            <div className="account-menu-wrap">
+              <button
+                type="button"
+                className="account-chip-btn"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen(o => !o)}
+              >
+                <span className="status-dot" />
+                <span>{displayName}</span>
+                <span className="caret" aria-hidden="true">▾</span>
+              </button>
+              {menuOpen && (
+                <div className="account-dropdown" role="menu">
+                  <div className="dropdown-header">
+                    <b>{displayName}</b>
+                    <small>{isAwsMode ? 'Authenticated via AWS Cognito' : 'Offline browser demo'}</small>
+                  </div>
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); if (session) switchAccount(); else onExitPreview() }}>
+                    Switch account
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); if (session) signOut(); else onExitPreview() }}>
+                    Sign out
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setAboutOpen(true) }}>
+                    About this demo &amp; data sources
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onResetDemo()
+                      setSelectedSiteId(null)
+                      setResetNotice('Local demo reset. Saved records unchanged.')
+                    }}
+                  >
+                    Reset demo
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </header>
 
-  function updateNeed() {
-    const { updated, observations } = stationUpdate(plan, reports, Date.now())
-    setReports(observations)
-    setPlan(updated)
-    requestReview(updated, observations)
-    dialog.current.close()
-  }
-
-  return <>
-    <nav className="work-nav" aria-label="Coordinator workspace">
-      {['Operations', 'Field observations', 'Weather', 'Planning demo'].filter(name => session || name !== 'Operations').map(name =>
-        <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => setPage(name)}>{name}</button>)}
-    </nav>
-    {session && (
-      <div hidden={page !== 'Operations'}>
-        <Missions
-          session={session}
-          forecasts={weather.status === 'ready' ? weather.data.locations : []}
-          weatherStatus={weather.status}
-          now={now}
-          onOpenWeather={() => setPage('Weather')}
-        />
+      <div className="demo-banner" role="note">
+        <div className="wrap row">
+          <span>
+            {isAwsMode ? (
+              <>
+                <b>LIVE AWS CONNECTED:</b> Requests, stock, and missions reflect deployed AWS DynamoDB records. {field.status === 'ready' ? 'Field reports are persisted.' : 'Field reports pending or unavailable.'} Weather is from <a href="https://open-meteo.com/en/docs" target="_blank" rel="noreferrer">Open-Meteo</a>.
+              </>
+            ) : (
+              <>
+                <b>DEMO DATA:</b> Sites, collection points, requests, observations, and demo stock are offline fictional data. Weather comes from <a href="https://open-meteo.com/en/docs" target="_blank" rel="noreferrer">Open-Meteo</a>.
+              </>
+            )}
+          </span>
+          {resetNotice && <span className="pill">{resetNotice}</span>}
+        </div>
       </div>
-    )}
-    <div hidden={page !== 'Planning demo'}>
-      <p className="notice">Local planning exercise · These 100 blankets are separate from the 18-blanket collection pilot. Changes stay in this browser tab and reset on reload.</p>
-      <section className="metrics card">
-        {metrics.map(([icon,label,value], i) => <div className="metric" key={label}>
-          <span className={'tile tone'+i}><Icon name={icon} size={23}/></span>
-          <div>{label}<div className="value"><b>{value}</b> blankets</div></div>
-        </div>)}
-      </section>
 
-      <section className={'guard '+(drift?'warning':'')} aria-live="polite">
-        <Icon name="guard" size={27}/>
-        <div><h2>Plan-Drift Guard <span className="pill">{drift?'Drift detected':'Plan v' + version + ' approved'}</span></h2>
-        <p>{drift ? 'Planning need at Railway Station Area fell from 50 to 20. Plan v1 is outdated.' :
-          'Compare field reports with planning demand. Pickups stay protected through every revision.'}</p>
-        {notice && <p role="status">{notice}</p>}</div>
-        {!draft && <button onClick={()=>requestReview(plan, reports)}>{drift?'Review again':'Recommend allocation'}</button>}
-      </section>
+      <main className="wrap phase1-main">
+        {isAwsMode && tab === 'Sites' && field.status === 'error' && <p role="alert" className="notice warning">Could not confirm field records or custody. Refresh AWS before revising a plan.</p>}
+        {isAwsMode && tab === 'Sites' && awsMessage && <p className={'notice' + (awsMessageWarn ? ' warning' : '')} role="status">{awsMessage}</p>}
+        {tab === 'Sites' && !selectedSiteId && (
+          <SitesView
+            mode={isAwsMode ? 'aws' : 'demo'}
+            demoState={siteState}
+            onChangeDemoState={setDemoState}
+            forecasts={forecasts}
+            weatherStatus={weather.status}
+            now={now}
+            onOpenSite={siteId => setSelectedSiteId(siteId)}
+            onRefreshWeather={handleRefreshWeather}
+            liveAwsData={liveAwsData}
+            liveAwsRequests={awsRequestsState.items}
+            awsRequestsStatus={awsRequestsState.status}
+            awsBusy={awsBusy}
+            onRefreshAws={() => handleRefreshAws()}
+          />
+        )}
 
-      {draft && <Recommendation draft={draft} plan={plan} review={review}/>}
+        {tab === 'Sites' && selectedSiteId && (
+          <SiteDetailView
+            key={selectedSiteId}
+            token={session?.token}
+            fieldStatus={field.status}
+            onField={handleField}
+            openSite={siteId => { setSelectedSiteId(siteId); window.scrollTo(0, 0) }}
+            mode={isAwsMode ? 'aws' : 'demo'}
+            siteId={selectedSiteId}
+            demoState={siteState}
+            onChangeDemoState={setDemoState}
+            forecasts={forecasts}
+            weatherStatus={weather.status}
+            now={now}
+            actorName={session?.displayName || 'Demo Coordinator'}
+            onBackToSites={() => setSelectedSiteId(null)}
+            onRefreshWeather={handleRefreshWeather}
+            onInspectSupplies={city => {
+              setSuppliesCity(city)
+              setTab('Supplies')
+            }}
+            onOpenMissions={() => setTab('Missions')}
+            liveAwsData={liveAwsData}
+            liveAwsRequests={awsRequestsState.items}
+            awsRequestsStatus={awsRequestsState.status}
+            awsBusy={awsBusy}
+            onRefreshAwsSite={siteId => handleRefreshAws(siteId)}
+            onCreateAwsRequest={handleCreateAwsRequest}
+            onCreateAwsMission={handleCreateAwsMission}
+            onApproveAwsMission={handleApproveAwsMission}
+            onCancelAwsMission={handleCancelAwsMission}
+          />
+        )}
 
-      <section className="card locations">
-        <div className="row heading"><h2>Location allocations</h2><span className="pill"><Icon name="check" size={15}/> Plan v{version} · Approved</span></div>
-        <div className="grid labels"><span>Location</span><span>Planning need</span><span>Allocated</span><span>Picked up</span><span/></div>
-        {sites.map(({name,icon,picked},i)=><div key={name} className="grid site">
-          <div className="name"><span className={'tile tone'+[1,0,3][i]}><Icon name={icon}/></span>{name}</div>
-          <div><small>Planning need</small>{needs[i]}</div>
-          <div><small>Allocated</small><div className="bar">{approved[i]}<meter aria-label={name+' allocation against need'} value={approved[i]} max={Math.max(1, needs[i], approved[i])}/></div></div>
-          <div><small>Picked up</small>{picked} {picked>0 && <Icon name="lock" size={15}/>}</div>
-          {i===0 && version===1 && !drift && !draft && <button className="secondary" onClick={()=>dialog.current.showModal()}><Icon name="edit" size={15}/>Update need</button>}
-        </div>)}
-        <div className="grid totals"><span>Total</span><span>{total(needs)}</span><span>{total(approved)}</span><span>{total(sites.map(s=>s.picked))}</span></div>
-      </section>
-      <p className="note"><Icon name="lock" size={16}/>Picked-up blankets are included in allocations and locked to their location.</p>
+        {tab === 'Supplies' && (
+          <SuppliesView
+            mode={isAwsMode ? 'aws' : 'demo'}
+            demoState={demoState}
+            onChangeDemoState={setDemoState}
+            initialCityFilter={suppliesCity}
+            actorName={session?.displayName || 'Demo Coordinator'}
+            liveAwsData={liveAwsData}
+            awsBusy={awsBusy}
+            onRefreshAws={() => handleRefreshAws()}
+          />
+        )}
 
-    </div>
-    <div hidden={page !== 'Field observations'}>
-      <AssessmentSection reports={reports} now={now} save={save}
-        forecasts={weather.status === 'ready' ? weather.data.locations : []}
-        weatherStatus={weather.status}
-      />
-    </div>
-    <div hidden={page !== 'Weather'}>
-      <WeatherSection weather={weather} onRefresh={handleRefreshWeather} now={now} />
-    </div>
-    <dialog ref={dialog} aria-labelledby="update">
-      <h2 id="update">Update verified need</h2>
-      <p>Railway Station Area</p>
-      <div className="change">50 → 20 blankets</div>
-      <p>This demo replaces the Railway Station observation with a fresh verified sample and updates its planning need to 20. Plan v1 stays approved until you approve a new plan.</p>
-      <div className="actions"><button className="secondary" onClick={()=>dialog.current.close()}>Cancel</button><button onClick={updateNeed}>Confirm update</button></div>
-    </dialog>
-  </>
+        {tab === 'Missions' && (
+          <Missions
+            mode={isAwsMode ? 'aws' : 'demo'}
+            demoState={demoState}
+            liveAwsData={liveAwsData}
+            awsBusy={awsBusy}
+            awsMessage={awsMessage}
+            awsMessageWarn={awsMessageWarn}
+            onApproveAwsMission={handleApproveAwsMission}
+            onCancelAwsMission={handleCancelAwsMission}
+            onRefreshAws={() => handleRefreshAws()}
+            onInspectSupplies={city => {
+              setSuppliesCity(city)
+              setTab('Supplies')
+            }}
+            onOpenSite={siteId => {
+              setSelectedSiteId(siteId)
+              setTab('Sites')
+            }}
+          />
+        )}
+      </main>
+
+      <AboutModal open={aboutOpen} isAwsMode={isAwsMode} onClose={() => setAboutOpen(false)} />
+    </>
+  )
 }
 
 export default function App() {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(configured)
   const [error, setError] = useState('')
-  const [demo, setDemo] = useState(false)
+  const [demoPreview, setDemoPreview] = useState(false)
+  const [demoState, setDemoState] = useState(() => createInitialDemoState(Date.now()))
+  const [volunteerMenuOpen, setVolunteerMenuOpen] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
 
   useEffect(() => {
     if (!configured) return
+    const params = new URLSearchParams(window.location.search)
+    if (!params.has('code') && !params.has('error') && consumeSwitchAccountIntent()) {
+      signIn().catch(() => setError('Allow session storage to sign in.'))
+      return
+    }
     let active = true
     finishLogin().then(async token => {
       if (!active || !token) return
       const workspace = await loadWorkspace(token)
-      if (active) setSession({ token, ...workspace })
+      if (active) {
+        setSession({
+          token,
+          displayName: tokenDisplayName(token) || workspace.role,
+          ...workspace,
+        })
+      }
     }).catch(() => {
       if (active) setError('We couldn’t open your workspace. Please sign in again.')
     }).finally(() => {
@@ -231,41 +552,144 @@ export default function App() {
     setError('Your session or access changed. Please sign in again.')
   }
 
-  const volunteer = session?.role === 'Volunteer'
-  const title = volunteer ? 'Volunteer pickups' : session ? 'Relief operations' : demo ? 'Planning exercise' : 'Blanket distribution'
-  return <>
-    <header><div className="wrap row">
-      <div className="brand"><span className="tile"><Icon name="layers" size={25}/></span>Razaai<span>Relay</span></div>
-      {session && <button className="secondary" onClick={signOut}>Sign out</button>}
-      {demo && <button className="secondary" onClick={() => setDemo(false)}>Exit demo</button>}
-    </div></header>
-    <main className="wrap">
-      <section className="hero">
-        <Winter/>
-        <div><strong><Icon name="snow" size={17}/> Winter relief 2026</strong>
-          <h1>{title}</h1>
-          <p>{session ? session.role + ' · Collection pilot' : demo ? 'Local demo · Fictional field reports' : 'From collection points to relief shelters'}</p>
+  function handleSignIn() {
+    signIn().catch(() => setError('Allow session storage in your browser to sign in.'))
+  }
+
+  if (session?.role === 'Volunteer') {
+    const volName = `${session.displayName || 'Volunteer'} - Volunteer`
+    return (
+      <>
+        <header className="topbar">
+          <div className="wrap row">
+            <div className="brand">
+              <span className="tile"><Icon name="layers" size={19} /></span>
+              <span>Razaai<span className="accent">Relay</span></span>
+              <span className="brand-sub">Volunteer Tasks</span>
+            </div>
+            <div className="topbar-actions">
+              <span className="pill">LIVE AWS</span>
+              <div className="account-menu-wrap">
+                <button type="button" className="account-chip-btn" onClick={() => setVolunteerMenuOpen(o => !o)}>
+                  <span className="status-dot" />
+                  <span>{volName}</span>
+                  <span className="caret" aria-hidden="true">▾</span>
+                </button>
+                {volunteerMenuOpen && (
+                  <div className="account-dropdown" role="menu">
+                    <button type="button" role="menuitem" onClick={() => { setVolunteerMenuOpen(false); switchAccount() }}>Switch account</button>
+                    <button type="button" role="menuitem" onClick={() => { setVolunteerMenuOpen(false); signOut() }}>Sign out</button>
+                    <button type="button" role="menuitem" onClick={() => { setVolunteerMenuOpen(false); setAboutOpen(true) }}>About this demo &amp; data sources</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </header>
+        <main className="wrap phase1-main">
+          <Pickups session={{ ...session, onExpired }} />
+        </main>
+        <AboutModal open={aboutOpen} isAwsMode={true} onClose={() => setAboutOpen(false)} />
+      </>
+    )
+  }
+
+  if (session || demoPreview) {
+    return (
+      <CoordinatorShell
+        session={session && { ...session, onExpired }}
+        onExitPreview={() => setDemoPreview(false)}
+        onResetDemo={() => setDemoState(createInitialDemoState(Date.now()))}
+        demoState={demoState}
+        setDemoState={setDemoState}
+      />
+    )
+  }
+
+  // Hero banner appears ONLY on sign-in screen
+  return (
+    <>
+      <header className="topbar">
+        <div className="wrap row">
+          <div className="brand">
+            <span className="tile"><Icon name="layers" size={19} /></span>
+            <span>Razaai<span className="accent">Relay</span></span>
+            <span className="brand-sub">Winter Relief Logistics</span>
+          </div>
+          <div className="topbar-actions">
+            <span className="pill neutral-pill">DEMO DATA</span>
+            <button type="button" className="secondary compact-btn" onClick={() => setAboutOpen(true)}>
+              About demo &amp; sources
+            </button>
+            {configured && (
+              <button type="button" onClick={handleSignIn}>Team sign-in</button>
+            )}
+          </div>
         </div>
-      </section>
-      {loading ? <p role="status">Opening your workspace…</p> :
-        volunteer ? <Pickups session={{ ...session, onExpired }}/> :
-        session || demo ? <Planning session={session && { ...session, onExpired }}/> :
-        <section className="welcome card">
-          <div>
-            <span className="tile tone0"><Icon name="lock"/></span>
-            <h2>Team sign-in</h2>
-            <p>Use your team account to open your coordinator or volunteer workspace.</p>
-            {configured ? <button onClick={() => signIn().catch(() => setError('Allow session storage to sign in.'))}>Sign in to RazaaiRelay</button>
-              : <p className="notice">Team sign-in is unavailable here. Open the configured pilot at localhost:5173.</p>}
-            {error && <p role="alert">{error}</p>}
+      </header>
+
+      <main className="wrap">
+        <section className="hero">
+          <div className="hero-inner">
+            <div className="hero-copy">
+              <strong><Icon name="snow" size={14} /> Delhi &amp; Mumbai Winter Relief · Demo Pilot</strong>
+              <h1>Coordinate winter blanket relief from collection point to site.</h1>
+              <p>
+                Ranked site overview, live AWS requests &amp; mission custody, Open-Meteo overnight forecasts, and a four-state blanket stock ledger.
+              </p>
+              {!loading && (
+                <div className="hero-cta-row">
+                  {configured && (
+                    <button type="button" onClick={handleSignIn}>
+                      Sign in with Team Account <Icon name="arrowRight" size={16} />
+                    </button>
+                  )}
+                  <button type="button" className="secondary hero-alt-btn" onClick={() => setDemoPreview(true)}>
+                    Open Offline Demo Workspace
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
-          <div>
-            <span className="tile tone1"><Icon name="layers"/></span>
-            <h2>Explore the planning demo</h2>
-            <p>Try revising a 100-blanket plan with fictional field reports. This exercise has no access to pilot inventory.</p>
-            <button className="secondary" onClick={() => setDemo(true)}>Open local demo</button>
-          </div>
-        </section>}
-    </main>
-  </>
+        </section>
+
+        {loading ? (
+          <div className="card panel"><p role="status">Verifying Cognito session and loading workspace…</p></div>
+        ) : (
+          <section className="welcome card">
+            <div className="welcome-primary">
+              <span className="tile tone0"><Icon name="lock" size={20} /></span>
+              <h2>Team Sign-In (AWS Cognito)</h2>
+              <p>
+                Sign in with your Cognito coordinator account to access live AWS relief requests, inventory, and mission approvals. Switching accounts signs out via Cognito so credentials are requested again.
+              </p>
+              {configured ? (
+                <button type="button" onClick={handleSignIn}>
+                  Sign in with AWS Cognito <Icon name="arrowRight" size={16} />
+                </button>
+              ) : (
+                <p className="notice warning">
+                  Team sign-in expects configured origin <code>{configuredRedirect}</code>.
+                </p>
+              )}
+              {error && <p role="alert">{error}</p>}
+            </div>
+
+            <div className="welcome-secondary">
+              <span className="tile tone1"><Icon name="mapPin" size={20} /></span>
+              <h2>Explore Offline Browser Demo</h2>
+              <p>
+                Explore Sites, Site detail, Supplies, and Missions using local fictional seed data without signing into AWS.
+              </p>
+              <button type="button" className="secondary" onClick={() => setDemoPreview(true)}>
+                Open Offline Demo Workspace
+              </button>
+            </div>
+          </section>
+        )}
+      </main>
+
+      <AboutModal open={aboutOpen} isAwsMode={false} onClose={() => setAboutOpen(false)} />
+    </>
+  )
 }

@@ -100,18 +100,18 @@ export function WeatherSection({ weather, onRefresh, now }) {
   const isError = weather.status === 'error'
   const data = weather.data
   const clockMs = Number.isFinite(now) ? now : data?.retrievedAt?.getTime()
-  const cityNames = data?.locations?.map(loc => loc.name).join(' and ') || 'Delhi and Mumbai'
+  const cityNames = data?.locations?.map(loc => loc.name).join(' & ') || 'Delhi & Mumbai'
 
   return (
     <section className="card weather" aria-labelledby="weather-heading" aria-live="polite">
       <div className="row heading weather-head">
         <div>
           <div className="weather-title-row">
-            <h2 id="weather-heading">Operational weather forecast</h2>
-            <span className="pill weather-source-pill">Source: Open-Meteo</span>
+            <h2 id="weather-heading">Operational Weather Brief</h2>
+            <span className="pill weather-source-pill">Source: Open-Meteo Forecast API</span>
           </div>
           <p className="weather-subtitle">
-            Actual Open-Meteo forecasts for {cityNames} (IST). Forecasts support coordinator awareness and are never confirmed field observations.
+            Live Open-Meteo telemetry for {cityNames} (IST). Forecasts inform winter relief prioritization and are never treated as verified field observations.
           </p>
         </div>
         <button
@@ -121,20 +121,20 @@ export function WeatherSection({ weather, onRefresh, now }) {
           disabled={isLoading}
         >
           <Icon name="refresh" size={15} />
-          {isLoading ? 'Refreshing...' : 'Refresh Weather'}
+          {isLoading ? 'Refreshing…' : 'Refresh Weather'}
         </button>
       </div>
 
       {data?.retrievedAtLabel && (
         <div className="weather-meta">
           <span>Retrieved: <b>{data.retrievedAtLabel}</b></span>
-          <span>API: Open-Meteo Forecast (2m hourly, 18:00–08:00 overnight &amp; calendar-day min)</span>
+          <span>Scope: Hourly 2m temp, apparent temperature, 18:00–08:00 IST overnight &amp; calendar-day minimum</span>
         </div>
       )}
 
       {isLoading && !data && (
         <div className="weather-status">
-          Fetching live Open-Meteo weather forecasts for {cityNames}...
+          Fetching live Open-Meteo weather forecasts for {cityNames}…
         </div>
       )}
 
@@ -166,7 +166,7 @@ export function WeatherSection({ weather, onRefresh, now }) {
 
       <p className="note weather-note">
         <Icon name="snow" size={15} />
-        City-centre reference points (~1 km) share forecasts across each city’s relief sites. Calendar-day minimum reflects 00:00–23:59 IST, distinct from the 18:00–08:00 IST overnight window.
+        City-centre reference coordinates (~1 km precision) serve each city&apos;s relief sites honestly without fabricated street-level temperatures.
       </p>
     </section>
   )

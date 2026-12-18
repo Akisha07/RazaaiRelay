@@ -30,40 +30,67 @@ const CITY_DATA = [
 // Relief destinations: where blankets are handed out. These are fictional demo
 // sites that sit in real localities. They are not NGOs and carry no operator.
 const RELIEF_SITE_DATA = [
-  ['delhi-chandni-chowk', 'Chandni Chowk', 'delhi', 28.6562, 77.2387],
-  ['delhi-kashmere-gate', 'Kashmere Gate', 'delhi', 28.6667, 77.2433],
-  ['delhi-sarita-vihar', 'Sarita Vihar', 'delhi', 28.5100, 77.2900],
-  ['mumbai-andheri-east', 'Andheri East', 'mumbai', 19.1136, 72.8697],
-  ['mumbai-kurla', 'Kurla', 'mumbai', 19.0726, 72.8845],
-  ['mumbai-worli', 'Worli', 'mumbai', 19.0050, 72.8100],
+  ['delhi-chandni-chowk', 'Chandni Chowk', 'delhi', 28.6562, 77.2387, 'Chandni Chowk - Night shelter cluster (fictional)'],
+  ['delhi-kashmere-gate', 'Kashmere Gate', 'delhi', 28.6667, 77.2433, 'Kashmere Gate - Transit overpass camp (fictional)'],
+  ['delhi-sarita-vihar', 'Sarita Vihar', 'delhi', 28.5100, 77.2900, 'Sarita Vihar - Outer corridor cluster (fictional)'],
+  ['mumbai-andheri-east', 'Andheri East', 'mumbai', 19.1136, 72.8697, 'Andheri East - Station footbridge cluster (fictional)'],
+  ['mumbai-kurla', 'Kurla', 'mumbai', 19.0726, 72.8845, 'Kurla - Terminus open-air site (fictional)'],
+  ['mumbai-worli', 'Worli', 'mumbai', 19.0050, 72.8100, 'Worli - Seaface shelter cluster (fictional)'],
 ]
 
 // Collection points: fictional hubs where blankets are gathered and issued.
 // A different entity type from relief destinations, never the same record.
-// Two per city, placed near real industrial and godown districts.
+// Two per city, placed near real districts with fictional names.
 const COLLECTION_POINT_DATA = [
-  ['delhi-narela-collection-hub', 'Narela Collection Hub', 'delhi', 28.8527, 77.0929],
-  ['delhi-okhla-collection-hub', 'Okhla Collection Hub', 'delhi', 28.5350, 77.2750],
-  ['mumbai-marol-collection-hub', 'Marol Collection Hub', 'mumbai', 19.1096, 72.8790],
-  ['mumbai-wadala-collection-hub', 'Wadala Collection Hub', 'mumbai', 19.0170, 72.8560],
+  ['delhi-narela-collection-hub', 'Narela Collection Point', 'delhi', 28.8527, 77.0929, 'Demo Collection Point - Narela (fictional)'],
+  ['delhi-okhla-collection-hub', 'Sarita Vihar Collection Point', 'delhi', 28.5350, 77.2750, 'Demo Collection Point - Sarita Vihar (fictional)'],
+  ['mumbai-marol-collection-hub', 'Andheri East Collection Point', 'mumbai', 19.1096, 72.8790, 'Demo Collection Point - Andheri East (fictional)'],
+  ['mumbai-wadala-collection-hub', 'Wadala Collection Point', 'mumbai', 19.0170, 72.8560, 'Demo Collection Point - Wadala (fictional)'],
 ]
+
+export const PUBLIC_LISTING_REFERENCES = Object.freeze([
+  Object.freeze({
+    id: 'ref-delhi-dusib',
+    cityId: 'delhi',
+    city: 'Delhi',
+    label: 'Delhi Urban Shelter Improvement Board (DUSIB) night shelter directory',
+    statusNote: 'Public listing, not a participant',
+    sourceUrl: 'https://delhishelterboard.in/main/',
+  }),
+  Object.freeze({
+    id: 'ref-mumbai-bmc',
+    cityId: 'mumbai',
+    city: 'Mumbai',
+    label: 'Brihanmumbai Municipal Corporation (BMC) public shelter notices',
+    statusNote: 'Public listing, not a participant',
+    sourceUrl: 'https://portal.mcgm.gov.in/',
+  }),
+])
 
 function freezePlace(place) {
   return Object.freeze(place)
 }
 
+function roundTo2(value) {
+  return Math.round(value * 100) / 100
+}
+
 function withCity(row, kind, source) {
-  const [id, name, cityId, latitude, longitude] = row
+  const [id, name, cityId, latitude, longitude, displayName] = row
   const city = CITIES.find((entry) => entry.id === cityId)
   return freezePlace({
     id,
     kind,
     name,
+    area: name,
+    displayName: displayName || `${name} (fictional)`,
     cityId,
     city: city.name,
     state: city.state,
     latitude,
     longitude,
+    approxLatitude: roundTo2(latitude),
+    approxLongitude: roundTo2(longitude),
     precisionMeters: PRECISION_METERS,
     coordinateSource: source,
     simulated: true,

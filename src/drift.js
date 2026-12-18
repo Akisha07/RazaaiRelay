@@ -1,0 +1,48 @@
+import { eligibleBundles, planSupplyCombinations } from './operations.js'
+
+// Fixed pilot labels are identifiers, never pickup credentials.
+export const bagCode = id => ({ 'bundle-001': 'M6K', 'bundle-002': 'M4P', 'bundle-003': 'C8T' })[id] ?? 'Unlabelled'
+const sum = rows => rows.reduce((n, row) => n + row.blankets, 0)
+const best = (bags, limit) => {
+  const { exact, partial } = planSupplyCombinations(bags, limit)
+  return exact[0] ?? partial[0] ?? { bundles: [], total: 0 }
+}
+
+// At most three indivisible bags. Prefer the smallest whole-mission release
+// covering the excess, then fewer cancellations and stable mission ID order.
+export function adjustment(request, data, target, requests) {
+  const active = data.missions.filter(m => m.requestId === request.requestId && m.state !== 'CANCELLED')
+    .sort((a, b) => a.missionId.localeCompare(b.missionId))
+  const tasks = active.flatMap(m => m.tasks).filter(t => t.state !== 'DELIVERED')
+  const collected = sum(tasks.filter(t => t.state === 'PICKED_UP'))
+  const claimed = sum(tasks.filter(t => t.state === 'CLAIMED'))
+  const free = eligibleBundles(data.options)
+  const balances = { active, collected, claimed, reserved: sum(tasks) - collected, free: sum(free) }
+  if (sum(tasks) !== request.activeCoverageQuantity) return { ...balances, error: 'Coverage changed. Refresh before approving.' }
+  if (!Number.isSafeInteger(target) || target < 0 || target > 100000) return { ...balances, error: 'Enter a whole number from 0 to 100,000.' }
+  const excess = sum(tasks) + request.deliveredQuantity - target
+  let choices = [{ ids: [], released: [] }]
+  for (const mission of active) {
+    if (mission.tasks.some(t => t.state !== 'AVAILABLE')) continue
+    choices = choices.concat(choices.map(c => ({
+      ids: [...c.ids, mission.missionId], released: [...c.released, ...mission.tasks],
+    })))
+  }
+  const choice = choices.filter(c => sum(c.released) >= excess)
+    .sort((a, b) => sum(a.released) - sum(b.released) || a.ids.length - b.ids.length)[0]
+  if (!choice) return { ...balances, error: 'Locked missions or delivered stock prevent this reduction. Review custody with the volunteer. Only uncollected claims can be released.' }
+  const after = sum(tasks) - sum(choice.released)
+  const pool = [...choice.released, ...free]
+  const rebook = best(pool, target - request.deliveredQuantity - after)
+  const remaining = pool.filter(t => !rebook.bundles.includes(t))
+  const options = requests.filter(r => r.siteId !== request.siteId && r.cityId === request.cityId && r.uncoveredQuantity > 0)
+    .map(r => ({ siteId: r.siteId, ...best(remaining, r.uncoveredQuantity) })).filter(o => o.total)
+  return { ...balances, ...choice, after, rebook, options }
+}
+
+export function drift(request, report) {
+  if (!request || !report) return null
+  const difference = request.outstandingQuantity - report.peopleLacking
+  const surplus = request.activeCoverageQuantity - report.peopleLacking
+  return difference ? { difference, surplus, target: report.peopleLacking + request.deliveredQuantity } : null
+}

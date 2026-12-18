@@ -14,6 +14,10 @@ const paths = {
   thermometer: 'M14 14.8V3.5a2.5 2.5 0 00-5 0v11.3a4.5 4.5 0 105 0z',
   refresh: 'M21 12a9 9 0 11-2.64-6.36M21 3v6h-6',
   alert: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z',
+  mapPin: 'M12 21s-6-5.3-6-11a6 6 0 1112 0c0 5.7-6 11-6 11z M12 13a3 3 0 100-6 3 3 0 000 6z',
+  clock: 'M12 22a10 10 0 100-20 10 10 0 000 20z M12 6v6l4 2',
+  shield: 'M12 2l8 4v6c0 5.3-3.4 9.7-8 11-4.6-1.3-8-5.7-8-11V6l8-4z M9 12l2 2 4-4',
+  arrowRight: 'M5 12h14M13 6l6 6-6 6',
 }
 export function Icon({ name, size = 20 }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>

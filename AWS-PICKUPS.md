@@ -55,7 +55,7 @@ the coordinator creates a draft. If stock changes, review a fresh suggestion.
 
 | Table | Key | Contents |
 | --- | --- | --- |
-| razaai-pickups-*(Bundles) | bundleId | Physical bundle: taskId, pointId, blankets, state (AVAILABLE, CLAIMED, PICKED_UP), optional owner, plus missionId and missionState (DRAFT, APPROVED) once committed. |
+| razaai-pickups-*(Bundles) | bundleId | Physical bundle: taskId, pointId, blankets, state (AVAILABLE, CLAIMED, PICKED_UP, DELIVERED), optional owner, plus missionId and missionState (DRAFT, APPROVED) once committed. |
 | razaai-missions-*(Missions) | missionId | Mission: destination, requirement, state (DRAFT, APPROVED, CANCELLED), the task list (taskId, bundleId, pointId, blankets), createdBy/at and approvedBy/at. |
 
 A bundle carrying missionState DRAFT is reserved for a pending mission: it is
@@ -106,10 +106,13 @@ and 30 are uncovered. Refresh requests and inventory after each write. On
 409 or a lost response, inspect missions before reviewing another selection.
 Retrying the original create with an old version cannot reserve again.
 
-Only a future accepted destination handoff should transfer the credited quantity
-from active coverage to delivered quantity. That transaction must also record
-the unique handoff and protect against duplicate credits. Phase 2 has no such
-mutation. Source collection alone never reduces outstanding demand.
+Only the owner of a collected package may report handoff. The transaction
+checks mission state and destination, claim and assignment generations and
+the bag label. It updates the physical state and writes the activity event.
+For linked missions it also transfers the full bag quantity from active to
+delivered coverage and increments the request version. Source collection
+and optional arrival alone never reduce outstanding demand. Legacy named
+destinations have no request credit. A report is not independent evidence of receipt.
 
 Deployment requires the Phase 1 Relief table, request routes, RELIEF_TABLE
 configuration and scoped UpdateItem permission on Relief. Upgrade all writers
@@ -161,6 +164,8 @@ supply the required identifiers. Avoid overlapping old and new writers.
 | --- | --- |
 | POST /missions/{missionId}/cancel | Coordinator only; atomically releases all still-unclaimed bundles from a draft or approved mission, and marks its mission record CANCELLED. Refuses to cancel if any selected stock was claimed or collected. |
 | POST /pickups/{taskId}/release | Owner only. Send `{assignmentId, claimId, reason}` with UNAVAILABLE, DELAYED or OTHER. Returns an uncollected approved-mission pickup for reassignment. |
+| POST /pickups/{taskId}/arrive | Optional owner report after collection. Send `{assignmentId, claimId, labelCode}`. Records arrival without changing custody. |
+| POST /pickups/{taskId}/deliver | Same payload. Records Volunteer-reported handoff only from PICKED_UP. Returns 409 on duplicate or stale actions. Refresh History after uncertain responses. |
 | POST /pickups/{taskId}/complete | Owner only. Send `{assignmentId, claimId}` to confirm collection at the source. Idempotent for that exact claim only; final beneficiary delivery is not verified. |
 
 The coordinator sees a recovery alert when a released package needs a replacement volunteer.

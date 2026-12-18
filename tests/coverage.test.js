@@ -1,3 +1,5 @@
+import { deriveAwsFourStateLedger } from '../src/operations.js'
+import { adjustment } from '../src/drift.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHandler } from '../backend/service.mjs'
@@ -281,4 +283,273 @@ test('transaction contention returns 409 but service errors remain uncertain', a
     assert.equal((await f.create([six])).code, expected)
     assert.deepEqual(await f.request(), f.initial)
   }
+})
+
+const report = (peopleLacking, clientRequestId = 'report') => ({
+  siteId: site, clientRequestId, action: 'observe', peopleLacking, exposure: 'Outdoors',
+  notes: 'Fictional count', ageBands: { unknown: true },
+})
+const revise = (request, requestedQuantity, cancelMissionIds = [], observationId = null) => ({
+  action: 'revise', siteId: site, clientRequestId: 'revision', requestId: request.requestId,
+  expectedRequestVersion: request.version, requestedQuantity, cancelMissionIds, observationId,
+})
+const field = (f, body, user) => f.call(body ? 'POST /field' : 'GET /field', body, undefined, user)
+
+test('field history is append-only, retries are safe and only coordinators verify or read history', async () => {
+  const f = await fixture()
+  const body = report(10)
+  for (const patch of [{ reportedBy: 'coord' }, { verified: true }, { peopleLacking: -1 },
+    { exposure: 'bad' }, { ageBands: { unknown: true, band0to5: 1 } }]) {
+    assert.equal((await field(f, { ...body, ...patch })).code, 400)
+  }
+  const ageBands = { unknown: false, band0to5: 1, band6to17: 2, band18to59: 4, band60plus: 2, notRecorded: 0 }
+  assert.equal((await field(f, { ...body, ageBands })).code, 400)
+  ageBands.notRecorded = 1
+  body.ageBands = ageBands
+  assert.equal((await field(f, body, 'alice')).code, 200)
+  assert.equal((await field(f, body, 'alice')).replay, true)
+  assert.equal((await field(f, report(4), 'alice')).code, 409)
+  assert.equal((await field(f, null, 'alice')).code, 403)
+  const [first] = (await field(f)).observations
+  assert.equal(first.reportedBy, 'alice')
+  assert.equal(first.verification, 'Unverified')
+  const verify = { action: 'verify', siteId: site, observationId: first.id, clientRequestId: 'check' }
+  assert.equal((await field(f, verify, 'alice')).code, 403)
+  assert.equal((await field(f, verify)).code, 200)
+  await field(f, report(4, 'next'))
+  const { observations, events } = await field(f)
+  assert.deepEqual(observations.map(o => o.peopleLacking), [4, 10])
+  assert.equal(observations[1].verifiedBy, 'coord')
+  assert.equal(observations[1].reportedAt, first.reportedAt)
+  assert.equal(events.find(e => e.report?.id === first.id).report.verification, 'Unverified')
+  assert.equal((await field(f, { ...verify, clientRequestId: 'old' })).code, 409)
+})
+
+test('revision checks coordinator, current evidence, version and delivered floor', async () => {
+  const f = await fixture(10)
+  await f.changeRequest({ deliveredQuantity: { N: '3' } })
+  assert.equal((await field(f, revise(f.initial, 2))).code, 409)
+  assert.equal((await field(f, revise(f.initial, 4), 'alice')).code, 403)
+  assert.equal((await field(f, revise(f.initial, 4))).code, 200)
+  assert.equal((await field(f, { ...revise(f.initial, 8), clientRequestId: 'stale' })).code, 409)
+  const current = await f.request()
+  assert.equal(current.uncoveredQuantity, 1)
+  beforeCommit(f.db, () => field(f, report(7)))
+  assert.equal((await field(f, { ...revise(current, 9), clientRequestId: 'race' })).code, 409)
+  assert.deepEqual(await f.request(), current)
+})
+
+test('Delhi 10 → 4 + 6, explicit release, rebooking and claim through collection', async () => {
+  const f = await fixture(10)
+  await field(f, report(10))
+  const draft = await f.create([six, four])
+  await f.approve(draft.missionId)
+  await field(f, report(4, 'new'), 'alice')
+  const other = await f.open('delhi-sarita-vihar', 6)
+  const [latest] = (await field(f)).observations
+  await field(f, { action: 'verify', observationId: latest.id, siteId: site, clientRequestId: 'verified' })
+  const before = await f.request()
+  assert.equal((await field(f, revise(before, 4, [], latest.id))).code, 409)
+  const decision = revise(before, 4, [draft.missionId], latest.id)
+  assert.equal((await field(f, decision, 'alice')).code, 403)
+  assert.equal((await field(f, decision)).code, 200)
+  assert.equal((await field(f, decision)).replay, true)
+  assert.equal((await f.request()).uncoveredQuantity, 4)
+  assert.equal((await f.missions()).inventory[0].available, 10)
+  const retained = await f.create([four], await f.request())
+  await f.approve(retained.missionId)
+  const moved = await f.create([six], other)
+  await f.approve(moved.missionId)
+  const { assignmentId } = (await f.offers())[0]
+  const { claimId } = await f.pickup('claim', { assignmentId })
+  assert.equal((await f.missions()).inventory[0].claimed, 6)
+  assert.equal((await f.pickup('complete', { assignmentId, claimId })).code, 200)
+  assert.equal((await f.pickup('complete', { assignmentId, claimId })).replay, true)
+  assert.equal((await f.missions()).inventory[0].pickedUp, 6)
+  assert.equal((await f.request()).activeCoverageQuantity, 4)
+  assert.equal((await f.request(other.siteId)).activeCoverageQuantity, 6)
+  assert.equal((await f.request(other.siteId)).deliveredQuantity, 0)
+  const { events } = await field(f)
+  assert.equal(events.filter(e => e.before === 10 && e.after === 4).length, 1)
+  assert.equal(events.filter(e => e.siteId === other.siteId && e.actor === 'alice').length, 2)
+  const { labelCode } = (await f.offers())[0]
+  const originalLabel = draft.tasks.find(t => t.taskId === six).labelCode
+  assert.notEqual(labelCode, originalLabel)
+  assert.equal((await f.pickup('deliver', { assignmentId, claimId, labelCode: originalLabel })).code, 409)
+  assert.equal((await f.pickup('deliver', { assignmentId, claimId, labelCode })).code, 200)
+  const destination = await f.request(other.siteId)
+  assert.deepEqual([destination.activeCoverageQuantity, destination.deliveredQuantity, destination.uncoveredQuantity], [0, 6, 0])
+  const ledger = deriveAwsFourStateLedger(await f.missions())
+  assert.deepEqual([ledger.free, ledger.reserved, ledger.withVolunteers, ledger.delivered, ledger.knownTotal], [8, 4, 0, 6, 18])
+  assert.equal(adjustment(destination, await f.missions(), 6, []).after, 0)
+})
+
+test('claim wins during approval, preventing any cancellation, revision or false audit entry', async () => {
+  const f = await fixture(10)
+  const draft = await f.create([six, four])
+  await f.approve(draft.missionId)
+  const before = await f.request()
+  const decision = revise(before, 4, [draft.missionId])
+  const { assignmentId } = (await f.offers())[0]
+  beforeCommit(f.db, () => f.pickup('claim', { assignmentId }))
+  assert.equal((await field(f, decision)).code, 409)
+  assert.equal((await field(f, decision)).code, 409)
+  const { claimId } = (await f.offers())[0]
+  await f.pickup('complete', { assignmentId, claimId })
+  assert.equal((await field(f, decision)).code, 409)
+  assert.deepEqual(await f.request(), before)
+  assert.equal((await f.missions()).inventory[0].approved, 4)
+  assert.equal((await field(f)).events.some(e => e.action === 'revise'), false)
+})
+
+test('competing reservation invalidates revision, while successful revision blocks stale pickup', async () => {
+  const f = await fixture(10)
+  const draft = await f.create([six])
+  await f.approve(draft.missionId)
+  const { assignmentId } = (await f.offers())[0]
+  const before = await f.request()
+  beforeCommit(f.db, () => f.create([four], before))
+  assert.equal((await field(f, revise(before, 4, [draft.missionId]))).code, 409)
+  assert.equal((await f.request()).activeCoverageQuantity, 10)
+  assert.equal((await field(f, revise(await f.request(), 4, [draft.missionId]))).code, 200)
+  assert.equal((await f.pickup('claim', { assignmentId })).code, 409)
+  assert.equal((await f.request()).activeCoverageQuantity, 4)
+})
+test('a deadline-only revision is versioned, audited and replayable after a lost response', async () => {
+  const f = await fixture(10)
+  const deliverBy = new Date(Date.now() + 3600000).toISOString()
+  const body = { ...revise(f.initial, 10), deliverBy }
+  assert.equal((await field(f, { ...body, deliverBy: 'invalid' })).code, 400)
+  const commit = f.db.transactWriteItems
+  f.db.transactWriteItems = async tx => {
+    await commit(tx)
+    throw Error('response lost')
+  }
+  assert.equal((await field(f, body)).code, 503)
+  f.db.transactWriteItems = commit
+  assert.equal((await field(f, body)).replay, true)
+  assert.equal((await f.request()).deliverBy, deliverBy)
+  assert.equal((await f.request()).version, 2)
+  assert.equal((await field(f)).events[0].previousDeadline, null)
+})
+
+test('zero demand, redundant cancellations and request-create retries after revision', async () => {
+  const f = await fixture(10)
+  const a = await f.create([six])
+  const b = await f.create([four], await f.request())
+  const current = await f.request()
+  const ids = [a.missionId, b.missionId]
+  assert.equal((await field(f, revise(current, 4, ids))).code, 400)
+  assert.equal((await field(f, revise(current, 0, ids))).code, 200)
+  assert.equal((await f.request()).requestedQuantity, 0)
+  const replay = await f.call('POST /requests', { siteId: site, requestedQuantity: 10, clientRequestId: site })
+  assert.equal(replay.replay, true)
+  assert.equal(replay.request.requestedQuantity, 0)
+})
+
+test('keeping a count records the coordinator reason without releasing a bag', async () => {
+  const f = await fixture(10)
+  await f.create([six, four])
+  await field(f, report(4))
+  const [latest] = (await field(f)).observations
+  const before = await f.request()
+  const body = { action: 'keep', reason: 'Awaiting recount', siteId: site, observationId: latest.id,
+    requestId: before.requestId, expectedRequestVersion: before.version, clientRequestId: 'keep' }
+  assert.equal((await field(f, body, 'alice')).code, 403)
+  assert.equal((await field(f, body)).code, 200)
+  assert.deepEqual(await f.request(), { ...before, version: before.version + 1 })
+  assert.ok((await field(f)).events.some(e => e.text.includes('Awaiting recount')))
+})
+
+async function collectedFixture(legacy = false) {
+  const f = await fixture(10)
+  const draft = legacy
+    ? await f.call('POST /missions', { destination: 'park', requirement: 6, taskIds: [six] })
+    : await f.create([six, four])
+  await f.approve(draft.missionId)
+  const { assignmentId, labelCode } = (await f.offers())[0]
+  const { claimId } = await f.pickup('claim', { assignmentId })
+  const body = { assignmentId, claimId, labelCode }
+  const collect = () => f.pickup('complete', { assignmentId, claimId })
+  return { ...f, draft, body, collect, deliver: () => f.pickup('deliver', body) }
+}
+
+test('a printed label alone, another volunteer or stale generations cannot report handoff', async () => {
+  const f = await collectedFixture()
+  assert.equal((await f.deliver()).code, 409)
+  assert.equal((await f.pickup('arrive', f.body)).code, 409)
+  await f.collect()
+  const route = 'POST /pickups/{taskId}/deliver'
+  assert.equal((await f.call(route, f.body, { taskId: six }, 'bob')).code, 409)
+  assert.equal((await f.call(route, f.body, { taskId: six }, '')).code, 401)
+  assert.equal((await f.pickup('deliver', { labelCode: f.body.labelCode })).code, 400)
+  for (const bad of [{ claimId: 'old' }, { assignmentId: 'old' }, { labelCode: 'ZZZZZZZZ' },
+    { labelCode: f.body.labelCode === '00000000' ? '11111111' : '00000000' }, { blankets: 10 }, { destination: 'other' }]) {
+    assert.ok([400, 409].includes((await f.pickup('deliver', { ...f.body, ...bad })).code))
+  }
+  assert.equal((await f.request()).deliveredQuantity, 0)
+  assert.equal((await f.offers())[0].state, 'PICKED_UP')
+})
+
+test('arrival keeps custody, racing handoffs credit exactly once and preserve the sibling bag', async () => {
+  const f = await collectedFixture()
+  await f.collect()
+  const prior = await f.request()
+  const sibling = (await f.offers())[1]
+  assert.equal((await f.pickup('arrive', f.body)).code, 200)
+  assert.equal((await f.pickup('arrive', f.body)).code, 409)
+  assert.equal((await f.offers())[0].state, 'PICKED_UP')
+  assert.deepEqual(await f.request(), prior)
+  const results = await Promise.all([f.deliver(), f.deliver()])
+  assert.deepEqual(results.map(r => r.code).sort(), [200, 409])
+  assert.equal((await f.deliver()).code, 409)
+  assert.equal((await f.cancel(f.draft.missionId)).code, 409)
+  const [done, unchanged] = await f.offers()
+  assert.deepEqual(unchanged, sibling)
+  assert.equal(done.state, 'DELIVERED')
+  assert.ok(Date.parse(done.deliveredAt) >= Date.parse(done.arrivedAt))
+  const after = await f.request()
+  assert.deepEqual(after, { ...prior, activeCoverageQuantity: 4, deliveredQuantity: 6,
+    outstandingQuantity: 4, version: prior.version + 1 })
+  const missions = await f.missions()
+  const ledger = deriveAwsFourStateLedger(missions)
+  assert.deepEqual([ledger.free, ledger.reserved, ledger.withVolunteers, ledger.delivered, ledger.knownTotal], [8, 4, 0, 6, 18])
+  assert.equal(ledger.details.delivered[0].deliveredBy, 'alice')
+  assert.equal(adjustment(after, missions, 10, []).reserved, 4)
+  const events = (await field(f)).events.filter(e => e.action === 'deliver')
+  assert.equal(events.length, 1)
+  assert.deepEqual([events[0].siteId, events[0].actor, events[0].quantity, events[0].at],
+    [site, 'alice', 6, Date.parse(done.deliveredAt)])
+})
+
+test('failed handoff transactions leave custody, balances and activity unchanged', async () => {
+  for (const failure of ['version', 'destination', 'transaction']) {
+    const f = await collectedFixture()
+    await f.collect()
+    const events = (await field(f)).events
+    if (failure === 'transaction') f.db.transactWriteItems = async () => { throw Error('unavailable') }
+    else beforeCommit(f.db, async () => {
+      if (failure === 'version') return f.changeRequest({ version: { N: '77' } })
+      await f.db.updateItem({ TableName: 'missions', Key: { missionId: { S: f.draft.missionId } },
+        UpdateExpression: 'SET destination = :other', ExpressionAttributeValues: { ':other': { S: 'Changed' } } })
+    })
+    assert.equal((await f.deliver()).code, failure === 'transaction' ? 503 : 409)
+    const { Item } = await f.db.getItem({ TableName: 'bundles', Key: { bundleId: { S: tasks[0].bundleId } } })
+    assert.equal(Item.state.S, 'PICKED_UP')
+    assert.equal(Item.deliveredAt, undefined)
+    assert.equal((await f.request()).activeCoverageQuantity, 10)
+    assert.equal((await f.request()).deliveredQuantity, 0)
+    assert.deepEqual((await field(f)).events, events)
+  }
+})
+
+test('legacy named mission handoff does not credit an unrelated site', async () => {
+  const f = await collectedFixture(true)
+  await f.collect()
+  const result = await f.deliver()
+  assert.equal(result.code, 200)
+  assert.equal(result.destination, 'park')
+  assert.deepEqual(await f.request(), f.initial)
+  assert.equal((await f.missions()).inventory[0].delivered, 6)
+  assert.equal((await f.deliver()).code, 409)
 })

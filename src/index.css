@@ -1,11 +1,50 @@
 * {box-sizing:border-box}
-:root {font:15px "Segoe UI",Arial,sans-serif;color:#172f3b;background:#f5f8fa;--green:#08786e;--line:#e2e9ed;--muted:#57707e}
-body,h1,h2,p {margin:0}
-h2 {font-size:19px;letter-spacing:-.45px}
-button,.pill,.tile,.profile,.brand,.row,.actions,.note,.name,.bar,.guard,.metric,strong {display:flex;align-items:center;gap:10px}
-button {justify-content:center;background:var(--green);border:1px solid transparent;color:white;font:inherit;font-size:13px;font-weight:600;padding:11px 16px;border-radius:9px;cursor:pointer}
-button:hover {filter:brightness(.94)}
-.secondary {background:white;border-color:#cedee1;color:#156862}
+:root {
+  font-family:"Inter","Aptos","Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;
+  font-size:15px;
+  color:#0f2430;
+  background:#f1f5f7;
+  --green:#0b6e66;
+  --green-dark:#085750;
+  --green-soft:#e7f4f1;
+  --surface:#ffffff;
+  --surface-subtle:#f7fafb;
+  --line:#dce5ea;
+  --line-strong:#c4d2d9;
+  --muted:#566b78;
+  --ink-secondary:#304754;
+  --amber:#984d0a;
+  --amber-bg:#fef6e8;
+  --amber-border:#f1cb8d;
+  --cobalt:#1c4f91;
+  --cobalt-bg:#ebf2fc;
+  --cobalt-border:#c5daf7;
+  --danger:#9e2a1f;
+  --danger-bg:#fdf0ee;
+  font-variant-numeric:tabular-nums;
+}
+body,h1,h2,h3,h4,p {margin:0}
+h1,h2,h3,h4 {color:#0f2430;letter-spacing:-0.02em}
+h2 {font-size:18px;font-weight:700}
+button,.pill,.tile,.profile,.brand,.row,.actions,.note,.name,.bar,.guard,.metric,strong {display:flex;align-items:center;gap:8px}
+button {
+  justify-content:center;
+  background:var(--green);
+  border:1px solid transparent;
+  color:#ffffff;
+  font:inherit;
+  font-size:13.5px;
+  font-weight:600;
+  padding:10px 16px;
+  border-radius:10px;
+  cursor:pointer;
+  transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease,transform .08s ease;
+}
+button:hover:not(:disabled) {background:var(--green-dark)}
+button:active:not(:disabled) {transform:translateY(1px)}
+.secondary {background:#ffffff;border-color:var(--line-strong);color:#144d4a}
+.secondary:hover:not(:disabled) {background:#f3f8f9;border-color:#9fb6c0}
 svg {flex-shrink:0;vertical-align:middle}
-small {display:block;color:var(--muted);font-weight:400}
-p {line-height:1.5}
+small {display:block;color:var(--muted);font-weight:400;line-height:1.45}
+p {line-height:1.55;color:var(--ink-secondary)}
+code {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:0.9em;background:#eef3f6;padding:2px 6px;border-radius:5px;color:#153848}

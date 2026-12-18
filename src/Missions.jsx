@@ -1,14 +1,9 @@
-import { useEffect, useState } from 'react'
+import { PackageLabels } from './PackageLabels'
+import { bagCode } from './drift'
+import { useState } from 'react'
 import { Icon } from './Art'
-import { missionRequest, reliefRequest } from './pickupClient'
-import {
-  buildCreateRequestPayload,
-  buildLinkedMissionPayload,
-  eligibleBundles,
-  formatLinkedMissionConflict,
-  overview,
-} from './operations'
-import { ReliefRequestsPanel } from './ReliefRequestsPanel'
+import { getCollectionPoint, getReliefSite } from './geography'
+import { formatIstTimestamp } from './weather'
 
 const recoveryReasonLabels = {
   UNAVAILABLE: 'Volunteer unavailable',
@@ -17,420 +12,261 @@ const recoveryReasonLabels = {
 }
 
 function recoveryLabel(reason) {
-  return recoveryReasonLabels[reason] ?? 'Volunteer disruption'
+  return recoveryReasonLabels[reason] ?? 'Volunteer release'
 }
 
-function taskStatus(task, draft) {
-  if (task.state === 'PICKED_UP') return 'Collected'
-  if (task.state === 'CLAIMED') return 'Claimed by volunteer'
-  if (task.recoveryReason && !draft) return 'Needs replacement volunteer · ' + recoveryLabel(task.recoveryReason)
-  return draft ? 'Pending approval' : 'Ready for volunteer pickup'
+function plainPickupStep(task, isDraft) {
+  if (task.state === 'DELIVERED') return 'Volunteer-reported handoff'
+  if (task.state === 'PICKED_UP') return 'With volunteer (Collected at hub)'
+  if (task.state === 'CLAIMED') return 'Reserved · Claimed (not yet collected)'
+  if (task.recoveryReason && !isDraft) return 'Released · ' + recoveryLabel(task.recoveryReason)
+  return isDraft ? 'Reserved (Draft)' : 'Unclaimed pickup'
 }
 
-function upsertSiteRequest(items, siteId, fetched) {
-  const withoutSite = items.filter(item => item.siteId !== siteId)
-  return [...withoutSite, ...fetched]
-}
+export function Missions({
+  mode = 'demo',
+  demoState,
+  liveAwsData = null,
+  awsBusy = false,
+  awsMessage = '',
+  awsMessageWarn = false,
+  onApproveAwsMission,
+  onCancelAwsMission,
+  onRefreshAws,
+  onInspectSupplies,
+  onOpenSite,
+}) {
+  const isAwsMode = mode === 'aws'
+  const [printing, setPrinting] = useState(false)
+  const [expandedMissionId, setExpandedMissionId] = useState(null)
 
-export function Missions({ session, forecasts = [], weatherStatus = 'loading', now, onOpenWeather }) {
-  const [data, setData] = useState(session.data)
-  const [requestsState, setRequestsState] = useState({ status: 'loading', items: [], error: '' })
-  const [busy, setBusy] = useState(false)
-  const [stale, setStale] = useState(false)
-  const [message, setMessage] = useState('')
-  const [messageWarning, setMessageWarning] = useState(false)
+  if (isAwsMode) {
+    const missions = Array.isArray(liveAwsData?.missions) ? liveAwsData.missions : []
+    const inventory = Array.isArray(liveAwsData?.inventory) ? liveAwsData.inventory : []
+    const pointArea = id => inventory.find(p => p.id === id)?.name ?? 'Collection point'
 
-  useEffect(() => {
-    const controller = new AbortController()
-    let active = true
-    reliefRequest(session.token, { signal: controller.signal }).then(
-      res => {
-        if (!active) return
-        setRequestsState({ status: 'ready', items: res.requests ?? [], error: '' })
-      },
-      error => {
-        if (!active || controller.signal.aborted) return
-        if ([401, 403].includes(error.status)) {
-          session.onExpired()
-          return
-        }
-        setRequestsState({
-          status: error.status === 404 || error.status === 503 ? 'unavailable' : 'error',
-          items: [],
-          error: error.message || 'Could not load relief requests.',
-        })
-      },
-    )
-    return () => {
-      active = false
-      controller.abort()
-    }
-  }, [session])
+    if (printing) return <PackageLabels missions={missions} inventory={inventory} close={() => setPrinting(false)} />
 
-  async function syncCoordinatorState({ siteId } = {}) {
-    const [missionsRes, requestsRes] = await Promise.allSettled([
-      missionRequest(session.token),
-      siteId ? reliefRequest(session.token, { siteId }) : reliefRequest(session.token),
-    ])
+    const ordered = [
+      ...missions.filter(m => m.state === 'DRAFT').reverse(),
+      ...missions.filter(m => m.state === 'APPROVED').reverse(),
+      ...missions.filter(m => m.state === 'CANCELLED').reverse(),
+    ]
 
-    let nextData = data
-    let nextRequests = requestsState.items
-    let expired = false
-    let missionsFailed = false
-
-    for (const res of [missionsRes, requestsRes]) {
-      if (res.status === 'rejected' && [401, 403].includes(res.reason?.status)) {
-        expired = true
-      }
-    }
-    if (expired) {
-      session.onExpired()
-      return { expired: true, data: nextData, requests: nextRequests, missionsFailed: true }
+    const statusCounts = {
+      Draft: missions.filter(m => m.state === 'DRAFT').length,
+      Approved: missions.filter(m => m.state === 'APPROVED').length,
+      Cancelled: missions.filter(m => m.state === 'CANCELLED').length,
     }
 
-    if (missionsRes.status === 'fulfilled') {
-      nextData = missionsRes.value
-      setData(nextData)
-      setStale(false)
-    } else {
-      missionsFailed = true
-      setStale(true)
-    }
+    return (
+      <div className="phase1-stack">
+        <section className="card panel" aria-labelledby="missions-heading">
+          <div className="row section-title">
+            <div>
+              <div className="row wrap-actions">
+                <h2 id="missions-heading">Live AWS Missions &amp; Custody</h2>
+                <span className="pill">Live AWS Backend</span>
+              </div>
+              <small>Approve draft missions to release pickups to volunteers, monitor custody, or cancel unclaimed missions.</small>
+            </div>
+            <div className="row wrap-actions">
+              {Object.entries(statusCounts).map(([label, count]) => (
+                <span key={label} className="pill neutral-pill">{label}: {count}</span>
+              ))}
+              <button type="button" className="secondary compact-btn" onClick={() => setPrinting(true)}>Package labels</button>
+              {onRefreshAws && (
+                <button type="button" className="secondary compact-btn" disabled={awsBusy} onClick={onRefreshAws}>
+                  <Icon name="refresh" size={13} /> {awsBusy ? 'Refreshing…' : 'Refresh AWS'}
+                </button>
+              )}
+            </div>
+          </div>
 
-    if (requestsRes.status === 'fulfilled') {
-      const fetched = requestsRes.value.requests ?? []
-      nextRequests = siteId ? upsertSiteRequest(requestsState.items, siteId, fetched) : fetched
-      setRequestsState({ status: 'ready', items: nextRequests, error: '' })
-    } else {
-      const err = requestsRes.reason
-      setRequestsState(prev => ({
-        status: err?.status === 404 || err?.status === 503 ? 'unavailable' : 'error',
-        items: prev.items,
-        error: err?.message || 'Could not refresh relief requests.',
-      }))
-    }
+          {awsMessage && <p className={'notice' + (awsMessageWarn ? ' warning' : '')} role="status">{awsMessage}</p>}
 
-    return { expired: false, data: nextData, requests: nextRequests, missionsFailed }
-  }
+          {ordered.length === 0 ? (
+            <p className="notice">No live AWS missions recorded yet. Open a relief site under Sites to create one when free stock is available.</p>
+          ) : (
+            <div className="mission-progress-grid">
+              {ordered.map(mission => {
+                const draft = mission.state === 'DRAFT'
+                const cancelled = mission.state === 'CANCELLED'
+                const { claimed, total, pickedUp, delivered = 0 } = mission.progress
+                const unclaimed = total - claimed
+                const assignedBlankets = mission.progress.committed
+                const canCancel = !cancelled && claimed === 0
+                const expanded = expandedMissionId === mission.missionId
 
-  async function handleManualRefresh() {
-    if (busy) return
-    setBusy(true)
-    setMessage('')
-    setMessageWarning(false)
-    try {
-      const res = await syncCoordinatorState()
-      if (!res.expired && res.missionsFailed) {
-        setMessage('Mission list may be outdated. Refresh before continuing.')
-        setMessageWarning(true)
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
+                return (
+                  <article key={mission.missionId} className={'mission-card ' + (cancelled ? 'cancelled' : draft ? 'draft' : 'approved')}>
+                    <div className="row">
+                      <div>
+                        <h3>{mission.destination === 'park' ? 'Park (Legacy live record)' : mission.destination}</h3>
+                        <small>{mission.siteId ? `Linked to ${mission.destination} request` : 'Legacy unlinked live mission'}</small>
+                      </div>
+                      <span className={'pill' + (cancelled ? ' neutral-pill' : draft ? ' warning' : '')}>
+                        {cancelled ? 'Cancelled' : draft ? 'Draft' : total && delivered === total ? 'Handoff reported' : total && pickedUp === total ? 'Collected' : 'Approved'}
+                      </span>
+                    </div>
 
-  async function handleSelectSite(siteId) {
-    if (busy || requestsState.status !== 'ready') return
-    setBusy(true)
-    try {
-      await syncCoordinatorState({ siteId })
-    } finally {
-      setBusy(false)
-    }
-  }
+                    <p>
+                      {cancelled
+                        ? 'Cancelled · Blankets returned to Free at collection point'
+                        : `${assignedBlankets} blankets assigned to mission · ${mission.requirement} request target`}
+                    </p>
 
-  async function handleCreateRequest({ siteId, requestedQuantity, clientRequestId }) {
-    if (busy) return null
-    setBusy(true)
-    setMessage('')
-    setMessageWarning(false)
-    try {
-      const res = await reliefRequest(session.token, {
-        body: buildCreateRequestPayload({ siteId, requestedQuantity, clientRequestId }),
-      })
-      await syncCoordinatorState()
-      return {
-        ok: true,
-        message: res.replay
-          ? 'Confirmed existing relief request (idempotent retry).'
-          : 'Relief request created and saved.',
-      }
-    } catch (error) {
-      if ([401, 403].includes(error.status)) {
-        session.onExpired()
-        return null
-      }
-      if (error.uncertain) {
-        try {
-          const check = await reliefRequest(session.token, { siteId })
-          const persisted = (check.requests ?? []).find(item => item.clientRequestId === clientRequestId)
-          setRequestsState(prev => ({
-            status: 'ready',
-            items: upsertSiteRequest(prev.items, siteId, check.requests ?? []),
-            error: '',
-          }))
-          if (persisted) {
-            return { ok: true, message: 'Verified: the relief request was saved on the server.' }
-          }
-        } catch (checkError) {
-          if ([401, 403].includes(checkError.status)) {
-            session.onExpired()
-            return null
-          }
-        }
-        return {
-          ok: false,
-          uncertain: true,
-          message: (error.message || 'Relief request state could not be confirmed.') +
-            ' Use "Retry same request" to safely confirm without creating duplicates.',
-        }
-      }
-      await syncCoordinatorState()
-      return {
-        ok: false,
-        uncertain: false,
-        message: error.message || 'Could not create relief request.',
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
+                    {!draft && !cancelled && (
+                      <small>
+                        {claimed - pickedUp - delivered} claimed · {pickedUp} with volunteers · {delivered} delivered · {unclaimed} unclaimed pickup{unclaimed === 1 ? '' : 's'}
+                      </small>
+                    )}
 
-  async function handleCreateLinkedMission({ request, selectedTaskIds }) {
-    if (busy) return null
-    setBusy(true)
-    setMessage('')
-    setMessageWarning(false)
-    try {
-      const payload = buildLinkedMissionPayload({ request, selectedTaskIds })
-      await missionRequest(session.token, '', payload, 'POST')
-      const synced = await syncCoordinatorState()
-      if (synced.expired) return null
-      setMessage('Draft mission created and linked to request. Approve it under Mission progress to release pickups.')
-      setMessageWarning(false)
-      return {
-        ok: true,
-        message: 'Linked draft mission created. Review and approve it under Mission progress to invite volunteers.',
-      }
-    } catch (error) {
-      if ([401, 403].includes(error.status)) {
-        session.onExpired()
-        return null
-      }
-      // Never automatically retry POST /missions after an uncertain response.
-      const synced = await syncCoordinatorState()
-      if (synced.expired) return null
-      if (error.status === 409) {
-        const refreshedRequest = synced.requests.find(item => item.siteId === request.siteId) ?? null
-        const refreshedBundles = eligibleBundles(synced.data?.options)
-        const notice = formatLinkedMissionConflict(error, refreshedRequest, refreshedBundles)
-        setMessage(notice)
-        setMessageWarning(true)
-        return { ok: false, uncertain: false, message: notice }
-      }
-      const uncertainNotice = (error.message || 'Mission creation could not be confirmed.') +
-        ' No automatic retry was sent. Review Mission progress and request coverage before acting.'
-      setMessage(uncertainNotice)
-      setMessageWarning(true)
-      return { ok: false, uncertain: true, message: uncertainNotice }
-    } finally {
-      setBusy(false)
-    }
-  }
+                    <div className="row wrap-actions">
+                      <button
+                        type="button"
+                        className="secondary compact-btn"
+                        onClick={() => setExpandedMissionId(expanded ? null : mission.missionId)}
+                      >
+                        {mission.tasks.length} pickup{mission.tasks.length === 1 ? '' : 's'} · Inspect stock
+                      </button>
+                      {mission.siteId && (
+                        <button type="button" className="secondary compact-btn" onClick={() => onOpenSite?.(mission.siteId)}>
+                          Open site detail
+                        </button>
+                      )}
+                    </div>
 
-  async function mutateMission(write, successText) {
-    if (busy) return
-    setBusy(true)
-    let notice
-    let warn = false
-    try {
-      try {
-        await write()
-        notice = successText
-      } catch (error) {
-        if ([401, 403].includes(error.status)) {
-          session.onExpired()
-          return
-        }
-        warn = true
-        notice = error.status === 409
-          ? (error.message || 'Supplies or mission status changed. Review the latest inventory and progress.')
-          : (error.message || 'We couldn’t confirm the change. Check the list before trying again.')
-      }
-      const synced = await syncCoordinatorState()
-      if (synced.expired) return
-      if (synced.missionsFailed) {
-        warn = true
-        notice = (notice ? notice + ' ' : '') + 'The list may be outdated. Refresh before continuing.'
-      }
-      setMessage(notice)
-      setMessageWarning(warn)
-    } finally {
-      setBusy(false)
-    }
-  }
+                    {expanded && (
+                      <div className="explain-box">
+                        {mission.tasks.map(task => (
+                          <div className="parcel" key={task.taskId}>
+                            <div className="custody-detail">
+                              <b>Bag {bagCode(task.bundleId)} · {pointArea(task.pointId)} · {task.blankets} blankets</b>
+                              {task.owner && <small>Claimed by {task.owner}</small>}
+                              {task.pickedUpAt && <small>Collected by {task.owner} · {formatIstTimestamp(new Date(task.pickedUpAt))}</small>}
+                              {task.arrivedAt && <small>Arrival reported · {formatIstTimestamp(new Date(task.arrivedAt))}</small>}
+                              {task.deliveredAt && <small>Handoff reported by {task.deliveredBy} · {formatIstTimestamp(new Date(task.deliveredAt))}</small>}
+                            </div>
+                            <span className="pill neutral-pill">{plainPickupStep(task, draft)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
-  function cancel(mission) {
-    if (!window.confirm('Cancel ' + mission.destination + '? All its unclaimed packages will return to available inventory. This cannot be undone.')) return
-    mutateMission(
-      () => missionRequest(session.token, '/' + encodeURIComponent(mission.missionId) + '/cancel', undefined, 'POST'),
-      'Mission cancelled safely. Its unclaimed blankets are available and request coverage has been updated.',
+                    <div className="row wrap-actions">
+                      {draft && (
+                        <button type="button" className="compact-btn" disabled={awsBusy} onClick={() => onApproveAwsMission?.(mission)}>
+                          Approve mission
+                        </button>
+                      )}
+                      {canCancel && (
+                        <button type="button" className="secondary mission-cancel compact-btn" disabled={awsBusy} onClick={() => onCancelAwsMission?.(mission)}>
+                          Cancel mission &amp; free stock
+                        </button>
+                      )}
+                      {!draft && !cancelled && !canCancel && (
+                        <small>Locked. Only uncollected claims can be released.</small>
+                      )}
+                      <button type="button" className="secondary compact-btn" onClick={() => onInspectSupplies?.('all')}>
+                        Inspect stock ledger
+                      </button>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      </div>
     )
   }
 
-  function approve(mission) {
-    mutateMission(
-      () => missionRequest(session.token, '/' + encodeURIComponent(mission.missionId) + '/approve', undefined, 'POST'),
-      'Mission approved. Volunteers can now claim pickups for ' + mission.destination + '.',
-    )
-  }
+  // Offline local demo view
+  const demoMissions = demoState.missions
+  const demoPickups = demoState.pickups
 
-  const stats = overview(data)
-  const bundles = eligibleBundles(data.options)
-  const metrics = [
-    ['box', stats.total, 'Registered blankets'],
-    ['layers', stats.free, 'Available blankets'],
-    ['check', stats.committed, 'Blankets committed'],
-    ['truck', stats.waiting, 'Awaiting volunteers'],
-    ['people', stats.claimed, 'Pickups claimed'],
-  ]
-  const pointName = task => data.inventory.find(point => point.id === task.pointId)?.name ?? task.pointId
-  const locked = busy || stale
-  const disruptions = data.missions.flatMap(mission => mission.state === 'APPROVED'
-    ? mission.tasks.filter(task => task.state === 'AVAILABLE' && task.recoveryReason)
-      .map(task => ({ mission, task })) : [])
+  const statusCounts = {
+    Draft: demoMissions.filter(m => m.status === 'Draft').length,
+    Approved: demoMissions.filter(m => m.status === 'Approved').length,
+    'In progress': demoMissions.filter(m => m.status === 'In progress').length,
+    Completed: demoMissions.filter(m => m.status === 'Completed').length,
+    Cancelled: demoMissions.filter(m => m.status === 'Cancelled').length,
+  }
 
   return (
-    <div className="operations">
-      <div className="row section-title">
-        <h2>Operations overview</h2>
-        <button className="secondary" disabled={busy} onClick={handleManualRefresh}>
-          <Icon name="refresh" size={15} />{busy ? 'Updating…' : 'Refresh'}
-        </button>
-      </div>
-
-      <div className="card totals-panel">
-        {metrics.map(([icon, value, label], i) => (
-          <div key={label}>
-            <span className={'tile tone' + i % 4}><Icon name={icon} /></span>
-            <b>{value}</b>
-            <small>{label}</small>
-          </div>
-        ))}
-      </div>
-
-      {stats.free === 0 && stats.committed > 0 && (
-        <p className="notice warning" role="status">
-          No blankets are free for a new mission. All physical bundles are committed to existing missions. Cancel an unclaimed mission below to release supplies.
-        </p>
-      )}
-
-      {disruptions.length > 0 && (
-        <section className="recovery-banner" aria-label="Recovery needed">
-          <span className="recovery-kicker">Action needed · Volunteer disruption</span>
-          <h2>{disruptions.length} pickup{disruptions.length === 1 ? '' : 's'} need replacement volunteers</h2>
-          <p>A volunteer reported they could not complete a collection. The packages remain assigned to their approved missions and are available for another volunteer to claim.</p>
-          {disruptions.map(({ mission, task }) => (
-            <p key={task.bundleId}>
-              <b>{mission.destination}</b> · {task.blankets} blankets at {pointName(task)} · {recoveryLabel(task.recoveryReason)}
-            </p>
-          ))}
-          <p className="recovery-small">No previously collected stock was released. Ask another volunteer to open Available pickups.</p>
-        </section>
-      )}
-
-      {stats.total > stats.free + stats.committed && (
-        <p className="notice">
-          {stats.total - stats.free - stats.committed} blankets belong to earlier pickups outside missions.
-        </p>
-      )}
-
-      <ReliefRequestsPanel
-        requestsState={requestsState}
-        bundles={bundles}
-        inventory={data.inventory}
-        forecasts={forecasts}
-        weatherStatus={weatherStatus}
-        now={now}
-        busy={busy}
-        stale={stale}
-        onSelectSite={handleSelectSite}
-        onCreateRequest={handleCreateRequest}
-        onCreateLinkedMission={handleCreateLinkedMission}
-        onRefresh={handleManualRefresh}
-        onOpenWeather={onOpenWeather}
-      />
-
-      <section className="card panel mission-progress-card">
+    <div className="phase1-stack">
+      <section className="card panel" aria-labelledby="missions-heading">
         <div className="row section-title">
           <div>
-            <h2>Mission progress</h2>
-            <p>Review draft missions, approve them to release pickups to volunteers, or cancel unclaimed missions.</p>
+            <h2 id="missions-heading">Missions &amp; Custody Progress</h2>
+            <small>Demo dispatch batches from fictional collection points to relief sites.</small>
           </div>
-          <span className="pill">{data.missions.length} mission{data.missions.length === 1 ? '' : 's'}</span>
+          <div className="row wrap-actions">
+            {Object.entries(statusCounts).map(([label, count]) => (
+              <span key={label} className="pill neutral-pill">{label}: {count}</span>
+            ))}
+          </div>
         </div>
 
-        {message && (
-          <p className={'notice' + (stale || messageWarning ? ' warning' : '')} role="status">{message}</p>
-        )}
-
-        {!data.missions.length && (
-          <div className="empty">
-            <Icon name="truck" size={28} />
-            <b>No missions yet</b>
-            <p>Select an open relief request above to reserve available bundles into a draft mission.</p>
-          </div>
-        )}
-
         <div className="mission-progress-grid">
-          {data.missions.slice().reverse().map(mission => {
-            const draft = mission.state === 'DRAFT'
-            const cancelled = mission.state === 'CANCELLED'
-            const { committed, claimed, total, pickedUp } = mission.progress
-            const canCancel = !cancelled && claimed === 0
+          {demoMissions.map(mission => {
+            const point = getCollectionPoint(mission.pointId)
+            const site = getReliefSite(mission.siteId)
+            const pickups = demoPickups.filter(pk => pk.missionId === mission.id)
+            const unclaimed = pickups.filter(pk => pk.status === 'Unclaimed' || pk.status === 'Released').length
+            const expanded = expandedMissionId === mission.id
+
             return (
-              <article className="mission" key={mission.missionId}>
+              <article key={mission.id} className={'mission-card ' + mission.status.toLowerCase().replace(/\s+/g, '-')}>
                 <div className="row">
                   <div>
-                    <h3>{mission.destination}</h3>
-                    <small>
-                      {mission.requestId
-                        ? `Linked request ${mission.requestId} · ${mission.missionCoverageQuantity} blankets`
-                        : 'Legacy unlinked mission'}
-                    </small>
+                    <h3>{site?.displayName ?? 'Relief site'}</h3>
+                    <small>{site?.area}, {site?.city}</small>
                   </div>
-                  <span className={'pill' + (draft ? ' warning' : '')}>
-                    {cancelled ? 'Cancelled' : draft ? 'Pending approval' : total && pickedUp === total ? 'Collected' : 'Approved'}
+                  <span className={'pill' + (mission.status === 'Draft' ? ' warning' : mission.status === 'Approved' ? ' cobalt' : '')}>
+                    {mission.status}
                   </span>
                 </div>
 
-                <p>{cancelled ? 'Cancelled · Supplies safely released' : committed + ' blankets committed · ' + mission.requirement + ' requested'}</p>
-                {!cancelled && committed > mission.requirement && (
-                  <p className="mission-excess">
-                    {committed - mission.requirement} additional blankets are tied to this mission because the selected packages are indivisible.
-                  </p>
-                )}
-                {!draft && !cancelled && (
-                  <p>{claimed - pickedUp} claimed · {pickedUp} collected · {total - claimed} awaiting volunteers</p>
-                )}
+                <p>
+                  Collect from <b>{point?.displayName ?? 'Collection point'}</b> → Deliver to <b>{site?.area}</b>
+                </p>
 
-                {mission.tasks.map(task => (
-                  <div className="parcel" key={task.taskId}>
-                    <b>{pointName(task)} · {task.blankets} blankets</b>
-                    <small>{taskStatus(task, draft)}</small>
-                  </div>
-                ))}
-
-                {draft && <button disabled={locked} onClick={() => approve(mission)}>Approve mission</button>}
-                {canCancel && (
-                  <button className="secondary mission-cancel" disabled={locked} onClick={() => cancel(mission)}>
-                    Cancel mission and release supplies
+                <div className="row wrap-actions">
+                  <button
+                    type="button"
+                    className="secondary compact-btn"
+                    onClick={() => setExpandedMissionId(expanded ? null : mission.id)}
+                  >
+                    {mission.blankets} blankets ({pickups.length} pickup{pickups.length === 1 ? '' : 's'} · {unclaimed} unclaimed pickup{unclaimed === 1 ? '' : 's'})
                   </button>
-                )}
-                {!draft && !cancelled && !canCancel && (
-                  <p className="mission-protected">
-                    This mission has volunteer commitments or collected packages. It cannot be cancelled without handling those commitments first.
-                  </p>
+                  <button
+                    type="button"
+                    className="secondary compact-btn"
+                    onClick={() => onOpenSite?.(mission.siteId)}
+                  >
+                    Open site detail
+                  </button>
+                </div>
+
+                <small>Deliver by {mission.deliverBy}</small>
+
+                {expanded && (
+                  <div className="explain-box">
+                    <b>Pickup steps for this mission:</b>
+                    <ul className="plain-list">
+                      {pickups.map(pk => (
+                        <li key={pk.id}>
+                          <b>{pk.blankets} blankets</b> · Status: <b>{pk.status}</b>
+                          {pk.volunteerName && ` · ${pk.volunteerName}`}
+                          {pk.deliveredAt && ` · Delivered ${formatIstTimestamp(new Date(pk.deliveredAt))}`}
+                          {!pk.deliveredAt && pk.collectedAt && ` · Collected ${formatIstTimestamp(new Date(pk.collectedAt))}`}
+                          {!pk.collectedAt && pk.claimedAt && ` · Claimed ${formatIstTimestamp(new Date(pk.claimedAt))}`}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </article>
             )

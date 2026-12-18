@@ -4,19 +4,22 @@ import { tasks, seedItem } from '../backend/catalog.mjs'
 import { createHandler } from '../backend/service.mjs'
 import { createFakeDb } from './fakeDynamo.mjs'
 import {
+  awsPointLedgerCounts,
   buildCreateRequestPayload,
   buildLinkedMissionPayload,
+  deriveAwsFourStateLedger,
   eligibleBundles,
   findSupplies,
   formatEvidenceStatus,
   formatLinkedMissionConflict,
   overview,
+  planSupplyCombinations,
   selectedCoverage,
   validateLinkedMissionSelection,
   validateRequestDraft,
   volunteerTasks,
 } from '../src/operations.js'
-import { loadWorkspace, missionRequest, reliefRequest } from '../src/pickupClient.js'
+import { isPickupConfigured, loadWorkspace, missionRequest, reliefRequest, resolveRedirectConfig } from '../src/pickupClient.js'
 
 const free = tasks.map(task => ({ ...task, state: 'AVAILABLE', missionState: null }))
 
@@ -231,4 +234,227 @@ test('frontend request and linked-mission payloads execute cleanly end-to-end ag
   assert.equal(refreshed.requests[0].activeCoverageQuantity, 10)
   assert.equal(refreshed.requests[0].uncoveredQuantity, 30)
   assert.equal(refreshed.requests[0].version, 2)
+})
+
+test('resolveRedirectConfig and isPickupConfigured support local and HTTPS production origins safely', () => {
+  const localDefault = resolveRedirectConfig(undefined)
+  assert.deepEqual(localDefault, {
+    valid: true,
+    redirectUri: 'http://localhost:5173/',
+    origin: 'http://localhost:5173',
+    pathname: '/',
+  })
+
+  const httpsRoot = resolveRedirectConfig('https://relief.example.amplifyapp.com')
+  assert.deepEqual(httpsRoot, {
+    valid: true,
+    redirectUri: 'https://relief.example.amplifyapp.com/',
+    origin: 'https://relief.example.amplifyapp.com',
+    pathname: '/',
+  })
+
+  assert.equal(resolveRedirectConfig('http://relief.example.com/').valid, false)
+  assert.equal(resolveRedirectConfig('https://relief.example.com/?foo=bar').valid, false)
+  assert.equal(resolveRedirectConfig('not-a-url').valid, false)
+
+  const validBase = {
+    apiUrl: 'https://5ksk17h8k2.execute-api.ap-southeast-2.amazonaws.com',
+    loginUrl: 'https://razaai-410c03d0-f9fb-11f1-8e59-02ffc2147a8b.auth.ap-southeast-2.amazoncognito.com',
+    clientId: 'eu6k7dm66a30jceg7e9ep9anj',
+  }
+
+  assert.equal(isPickupConfigured({
+    ...validBase,
+    browserLocation: { origin: 'http://localhost:5173', pathname: '/' },
+  }), true)
+
+  assert.equal(isPickupConfigured({
+    ...validBase,
+    rawRedirect: 'https://relief.example.amplifyapp.com/',
+    browserLocation: { origin: 'https://relief.example.amplifyapp.com', pathname: '/' },
+  }), true)
+
+  assert.equal(isPickupConfigured({
+    ...validBase,
+    rawRedirect: 'https://relief.example.amplifyapp.com/',
+    browserLocation: { origin: 'http://localhost:5173', pathname: '/' },
+  }), false)
+
+  assert.equal(isPickupConfigured({
+    ...validBase,
+    rawRedirect: 'http://insecure.example.com/',
+    browserLocation: { origin: 'http://insecure.example.com', pathname: '/' },
+  }), false)
+})
+
+test('planSupplyCombinations ranks exact matches first without exceeding demand', () => {
+  const combos10 = planSupplyCombinations(free, 10)
+  assert.equal(combos10.exact.length, 1)
+  assert.deepEqual(combos10.exact[0].taskIds, ['pick-001', 'pick-002'])
+  assert.equal(combos10.exact[0].total, 10)
+  assert.equal(combos10.partial[0].total, 8)
+
+  const combos11 = planSupplyCombinations(free, 11)
+  assert.equal(combos11.exact.length, 0)
+  assert.equal(combos11.partial[0].total, 10)
+  assert.ok(combos11.partial.every(c => c.total <= 11))
+})
+
+test('deriveAwsFourStateLedger computes free/reserved/volunteer counts from live AWS payload and marks delivered null', () => {
+  const ledger = deriveAwsFourStateLedger({
+    inventory: [
+      { id: 'cp-maple', name: 'Maple Community Hall', total: 10, available: 0, reserved: 0, approved: 10, claimed: 0, pickedUp: 0 },
+      { id: 'cp-cedar', name: 'Cedar Depot', total: 8, available: 0, reserved: 0, approved: 8, claimed: 0, pickedUp: 0 },
+    ],
+    options: free.map(t => ({ ...t, missionState: 'APPROVED' })),
+    missions: [{ missionId: 'm1', state: 'APPROVED' }],
+  })
+  assert.equal(ledger.free, 0)
+  assert.equal(ledger.reserved, 18)
+  assert.equal(ledger.withVolunteers, 0)
+  assert.equal(ledger.delivered, null)
+  assert.equal(ledger.knownTotal, 18)
+  assert.match(ledger.deliveredUnavailableReason, /reconciliation.*not yet supported/i)
+
+  const mixedLedger = deriveAwsFourStateLedger({
+    inventory: [
+      { id: 'cp-maple', name: 'Maple Community Hall', total: 10, available: 0, reserved: 0, approved: 4, claimed: 6, pickedUp: 0 },
+      { id: 'cp-cedar', name: 'Cedar Depot', total: 8, available: 8, reserved: 0, approved: 0, claimed: 0, pickedUp: 0 },
+    ],
+    options: [
+      { ...free[0], state: 'CLAIMED', missionId: 'm1', missionState: 'APPROVED' },
+      { ...free[1], state: 'AVAILABLE', missionId: 'm1', missionState: 'APPROVED' },
+      { ...free[2], state: 'AVAILABLE', missionId: null, missionState: null },
+    ],
+    missions: [{ missionId: 'm1', state: 'APPROVED' }],
+  })
+  assert.equal(mixedLedger.free, 8)
+  assert.equal(mixedLedger.reserved, 10)
+  assert.equal(mixedLedger.withVolunteers, 0)
+  assert.equal(mixedLedger.delivered, null)
+  assert.equal(mixedLedger.free + mixedLedger.reserved + mixedLedger.withVolunteers, 18)
+  assert.equal(mixedLedger.knownTotal, 18)
+  assert.deepEqual(mixedLedger.details.reserved.map(item => item.taskId), ['pick-001', 'pick-002'])
+  assert.deepEqual(mixedLedger.details.withVolunteers, [])
+})
+
+test('deriveAwsFourStateLedger reflects real handler missions and zero-stock -> free-stock exact match flow', async () => {
+  const db = createFakeDb()
+  db.createTable('bundles', 'bundleId')
+  db.createTable('missions', 'missionId')
+  db.createTable('relief', 'PK', 'SK')
+  for (const task of tasks) await db.putItem({ TableName: 'bundles', Item: seedItem(task) })
+
+  const handler = createHandler(db, 'bundles', 'client', 'missions', 'coordinators', 'relief')
+  const callBackend = async (url, init) => {
+    const pathname = new URL(url, 'https://example.test').pathname
+    const query = new URL(url, 'https://example.test').searchParams.get('siteId') ?? undefined
+    const routeKey = `${init.method} ${pathname.startsWith('/missions/') ? '/missions/{missionId}/' + pathname.split('/').pop() : pathname}`
+    const pathParameters = pathname.startsWith('/missions/') ? { missionId: pathname.split('/')[2] } : undefined
+    const res = await handler({
+      routeKey,
+      pathParameters,
+      queryStringParameters: query ? { siteId: query } : undefined,
+      body: init.body,
+      requestContext: { authorizer: { jwt: { claims: {
+        sub: 'coord-1', client_id: 'client', token_use: 'access', 'cognito:groups': '[coordinators]',
+      } } } },
+    })
+    return {
+      ok: res.statusCode >= 200 && res.statusCode < 300,
+      status: res.statusCode,
+      async json() { return JSON.parse(res.body) },
+    }
+  }
+
+  // Create request while 18 free stock exists -> verify exact-match 6+4=10 selection -> approve -> ledger transitions accurately
+  const createdReq = await reliefRequest('tok', {
+    body: buildCreateRequestPayload({ siteId: 'delhi-chandni-chowk', requestedQuantity: 10, clientRequestId: 'op-exact-10' }),
+    fetchImpl: callBackend,
+  })
+  const initialMissions = await missionRequest('tok', '', undefined, 'GET', callBackend)
+  const initialLedger = deriveAwsFourStateLedger(initialMissions)
+  assert.equal(initialLedger.free, 18)
+  assert.equal(initialLedger.reserved, 0)
+  assert.equal(initialLedger.delivered, 0)
+
+  const exactMatch = planSupplyCombinations(eligibleBundles(initialMissions.options), createdReq.request.uncoveredQuantity)
+  assert.equal(exactMatch.exact.length, 1)
+  assert.deepEqual(exactMatch.exact[0].taskIds, ['pick-001', 'pick-002'])
+
+  await missionRequest(
+    'tok',
+    '',
+    buildLinkedMissionPayload({ request: createdReq.request, selectedTaskIds: exactMatch.exact[0].taskIds }),
+    'POST',
+    callBackend,
+  )
+  const afterDraft = await missionRequest('tok', '', undefined, 'GET', callBackend)
+  const draftLedger = deriveAwsFourStateLedger(afterDraft)
+  assert.equal(draftLedger.free, 8)
+  assert.equal(draftLedger.reserved, 10)
+  assert.equal(draftLedger.withVolunteers, 0)
+  assert.equal(draftLedger.delivered, 0)
+  assert.equal(draftLedger.knownTotal, 18)
+
+  const missionId = afterDraft.missions[0].missionId
+  await handler({
+    routeKey: 'POST /missions/{missionId}/approve',
+    pathParameters: { missionId },
+    requestContext: { authorizer: { jwt: { claims: {
+      sub: 'coord-1', client_id: 'client', token_use: 'access', 'cognito:groups': '[coordinators]',
+    } } } },
+  })
+
+  const asVolunteer = async (routeKey, pathParameters, body) => handler({
+    routeKey,
+    pathParameters,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    requestContext: { authorizer: { jwt: { claims: {
+      sub: 'vol-1', client_id: 'client', token_use: 'access',
+    } } } },
+  })
+
+  const pickupOffer = JSON.parse((await asVolunteer('GET /pickups')).body).pickups.find(p => p.taskId === 'pick-001')
+  const claimRes = JSON.parse((await asVolunteer(
+    'POST /pickups/{taskId}/claim',
+    { taskId: 'pick-001' },
+    { assignmentId: pickupOffer.assignmentId },
+  )).body)
+
+  // Claimed-but-uncollected pick-001 (6 blankets) must remain Reserved and NOT enter With volunteers
+  const afterClaim = await missionRequest('tok', '', undefined, 'GET', callBackend)
+  const claimedLedger = deriveAwsFourStateLedger(afterClaim)
+  assert.equal(claimedLedger.free, 8)
+  assert.equal(claimedLedger.reserved, 10)
+  assert.equal(claimedLedger.withVolunteers, 0)
+  assert.equal(claimedLedger.delivered, 0)
+  assert.equal(claimedLedger.free + claimedLedger.reserved + claimedLedger.withVolunteers, 18)
+  assert.equal(claimedLedger.knownTotal, 18)
+  assert.equal(claimedLedger.details.reserved.find(item => item.taskId === 'pick-001').state, 'CLAIMED')
+  assert.deepEqual(claimedLedger.details.withVolunteers, [])
+  assert.deepEqual(
+    awsPointLedgerCounts(afterClaim.inventory.find(point => point.id === 'cp-maple')),
+    { free: 0, reserved: 10, withVolunteers: 0, delivered: 0, knownTotal: 10 },
+  )
+
+  // Physical pickup (PICKED_UP) moves only pick-001 (6 blankets) from Reserved -> With volunteers without double counting
+  await asVolunteer(
+    'POST /pickups/{taskId}/complete',
+    { taskId: 'pick-001' },
+    { assignmentId: pickupOffer.assignmentId, claimId: claimRes.claimId },
+  )
+  const afterCollect = await missionRequest('tok', '', undefined, 'GET', callBackend)
+  const collectedLedger = deriveAwsFourStateLedger(afterCollect)
+  assert.equal(collectedLedger.free, 8)
+  assert.equal(collectedLedger.reserved, 4)
+  assert.equal(collectedLedger.withVolunteers, 6)
+  assert.equal(collectedLedger.delivered, 0)
+  assert.equal(collectedLedger.free + collectedLedger.reserved + collectedLedger.withVolunteers, 18)
+  assert.equal(collectedLedger.knownTotal, 18)
+  assert.deepEqual(collectedLedger.details.withVolunteers.map(item => item.taskId), ['pick-001'])
+  assert.deepEqual(
+    awsPointLedgerCounts(afterCollect.inventory.find(point => point.id === 'cp-maple')),
+    { free: 0, reserved: 4, withVolunteers: 6, delivered: 0, knownTotal: 10 },
+  )
 })

@@ -8,10 +8,10 @@ const bands = ['band0to5', 'band6to17', 'band18to59', 'band60plus', 'notRecorded
 const invalid = message => ({ status: 400, message })
 const conflict = message => ({ status: 409, message })
 
-function validate(input) {
+function validate(input, cities = siteCities) {
   const { action, siteId, clientRequestId, peopleLacking, exposure, notes, ageBands,
     observationId, requestId, expectedRequestVersion, requestedQuantity, cancelMissionIds } = input
-  if (!validSite(siteId) || !id(clientRequestId)) return 'Choose a site and supply a valid operation ID.'
+  if (!validSite(siteId, cities) || !id(clientRequestId)) return 'Choose a site and supply a valid operation ID.'
   const keys = {
     observe: ['peopleLacking', 'exposure', 'ageBands', 'notes'],
     verify: ['observationId'],
@@ -46,7 +46,7 @@ function validate(input) {
       new Set(cancelMissionIds).size !== cancelMissionIds.length) return 'Review the request, report and selected missions.'
 }
 
-export function fieldStore(db, table, requests, cancellation, isConflict) {
+export function fieldStore(db, table, requests, cancellation, isConflict, getSiteCities = () => siteCities) {
   const read = async Key => (await db.getItem({ TableName: table, Key, ConsistentRead: true })).Item
   function activity(siteId, actor, text, details = {}, eventId = randomUUID()) {
     const event = { siteId, actor, text, at: Date.now(), id: eventId, ...details }
@@ -76,12 +76,14 @@ export function fieldStore(db, table, requests, cancellation, isConflict) {
   }
 
   async function list(site) {
-    const rows = await Promise.all((site ? [site] : Object.keys(siteCities)).map(history))
+    const cities = await getSiteCities()
+    const rows = await Promise.all((site ? [site] : Object.keys(cities)).map(history))
     return { observations: rows.flatMap(r => r.observations), events: rows.flatMap(r => r.events) }
   }
 
   async function save(input, actor, coordinator) {
-    const problem = validate(input)
+    const cities = await getSiteCities()
+    const problem = validate(input, cities)
     if (problem) return invalid(problem)
     const { siteId, action, observationId, clientRequestId, requestedQuantity, cancelMissionIds } = input
     if (!coordinator && action !== 'observe') return { status: 403, message: 'Coordinator approval required.' }

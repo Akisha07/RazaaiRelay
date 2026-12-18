@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Icon } from './Art'
-import { CITIES, PUBLIC_LISTING_REFERENCES, getCity } from './geography'
-import { deriveAwsFourStateLedger, eligibleBundles } from './operations'
+import { CITIES, getCity } from './geography'
+import { deriveAwsFourStateLedger, inventoryScope } from './operations'
 import {
   DEFAULT_FRESHNESS_THRESHOLDS,
   cityFreeStockTotal,
@@ -32,6 +32,7 @@ export function SitesView({
   onRefreshWeather,
   liveAwsData = null,
   liveAwsRequests = [],
+  fieldStatus,
   awsRequestsStatus = 'idle',
   awsBusy = false,
   onRefreshAws,
@@ -42,12 +43,12 @@ export function SitesView({
 
   const isAwsMode = mode === 'aws'
   const city = getCity(cityId) ?? CITIES[0]
-  const { rows: baseRows, isManualOrder } = rankSitesForCity(demoState, city.id, forecasts, now)
+  const extraSites = isAwsMode ? (liveAwsData?.places?.sites ?? []) : []
+  const { rows: baseRows, isManualOrder } = rankSitesForCity(demoState, city.id, forecasts, now, extraSites)
   const freeInDemoCity = cityFreeStockTotal(demoState.stockLots, city.id)
-  const awsLedger = isAwsMode ? deriveAwsFourStateLedger(liveAwsData) : null
-  const freeInAwsTotal = eligibleBundles(liveAwsData?.options, city.id).reduce((n, b) => n + b.blankets, 0)
+  const awsLedger = isAwsMode ? deriveAwsFourStateLedger(inventoryScope(liveAwsData, city.id)) : null
+  const openCount = liveAwsRequests.filter(r => r.cityId === city.id).length
   const awsRequestsBySite = new Map(liveAwsRequests.map(req => [req.siteId, req]))
-  const publicRefs = PUBLIC_LISTING_REFERENCES.filter(ref => ref.cityId === city.id)
 
   const rows = baseRows.map(row => {
     if (!isAwsMode) return row
@@ -119,7 +120,7 @@ export function SitesView({
                     setCoverageModalSiteId(null)
                   }}
                 >
-                  {entry.name} ({openCount} open)
+                  {entry.name} {(!isAwsMode || awsRequestsStatus === 'ready') && '(' + openCount + ' open)'}
                 </button>
               )
             })}
@@ -132,7 +133,7 @@ export function SitesView({
               <Icon name="refresh" size={13} /> Refresh forecasts
             </button>
             <button type="button" className="secondary compact-btn" onClick={() => setShowWhyOrder(v => !v)}>
-              {showWhyOrder ? 'Hide ranking rules' : 'Why this order & freshness rules'}
+              {showWhyOrder ? 'Hide ranking rules' : 'How priority and report age work'}
             </button>
           </div>
         </div>
@@ -140,12 +141,12 @@ export function SitesView({
         {isAwsMode && (
           <div className="live-aws-strip">
             <div className="row wrap-actions">
-              <span className="pill">Team records</span>
+              <span className="pill">{city.name}</span>
               <span>
                 {awsRequestsStatus === 'loading' && 'Loading live requests…'}
                 {awsRequestsStatus === 'ready' && (
                   <>
-                    <b>{liveAwsRequests.length}</b> open request{liveAwsRequests.length === 1 ? '' : 's'} · <b>{awsLedger?.free ?? 0}</b> free at collection points · <b>{awsLedger?.reserved ?? 0}</b> reserved for live missions
+                    {openCount || 'No'} open {openCount === 1 ? 'request' : 'requests'} · {awsLedger ? <><b>{awsLedger.free}</b> free · <b>{awsLedger.reserved}</b> reserved</> : 'Stock unavailable'}
                   </>
                 )}
                 {awsRequestsStatus === 'error' && 'Could not load live requests right now.'}
@@ -214,9 +215,11 @@ export function SitesView({
         )}
       </div>
 
+      {isAwsMode && fieldStatus !== 'ready' ?
+        <p role="status" className="notice">{fieldStatus === 'loading' ? 'Loading reports and ranking sites…' : 'Priority unavailable. Refresh records to try again.'}</p> :
       <div className="site-rank-list">
         {rows.map((row, index) => {
-          const { site, forecastLow, latestObs, freshness, request, awsRequest, needCount, couldCover, unmet } = row
+          const { site, verifiedFresh, latestObs, freshness, request, awsRequest, needCount, couldCover, unmet } = row
           const coverPct = needCount > 0 ? Math.min(100, (couldCover / needCount) * 100) : 0
           const hasAwsMismatch = isAwsMode && awsRequest && latestObs && !latestObs.beforeHandoff && latestObs.peopleLacking !== awsRequest.outstandingQuantity
           const hasDemoMismatch = !isAwsMode && latestObs && request && request.status !== 'Closed' && latestObs.peopleLacking !== request.needed
@@ -252,12 +255,13 @@ export function SitesView({
                   <div className="row site-title-line">
                     <div>
                       <h3>{site.displayName}</h3>
-                      <small>{site.area}, {site.city} · approx {site.approxLatitude.toFixed(2)}° N, {site.approxLongitude.toFixed(2)}° E</small>
+                      <small className="priority-reason">{latestObs?.beforeHandoff ? 'Recount needed after handoff' : !latestObs ? 'No field report yet. Request a count.' :
+                        (verifiedFresh ? 'Fresh verified count' : 'Needs confirmation') + ' · ' + latestObs.exposure.toLowerCase() + ' · ' + latestObs.peopleLacking + ' people'}</small>
                     </div>
                     <div className="row wrap-actions">
                       {isAwsMode && (
                         <span className={awsRequest ? 'pill' : 'pill neutral-pill'}>
-                          {awsRequest ? `Requested ${awsRequest.requestedQuantity}` : 'No request yet'}
+                          {awsRequestsStatus !== 'ready' ? (awsRequestsStatus === 'error' ? 'Request unavailable' : 'Request pending') : awsRequest ? 'Request open' : 'No request yet'}
                         </span>
                       )}
                       <span className="pill neutral-pill">{isAwsMode ? 'DEMO · Fictional site' : 'Demo observation'}</span>
@@ -274,9 +278,7 @@ export function SitesView({
                     <span className={exposureBadgeClass(latestObs?.exposure)}>
                       {latestObs?.exposure ?? 'Exposure unknown'}
                     </span>
-                    <span className="pill cobalt">
-                      Forecast low: {forecastLow !== null ? `${forecastLow.toFixed(1)} °C` : 'Unavailable'}
-                    </span>
+
                     {hasAwsMismatch && (
                       <span className="pill warning">
                         Review change · {latestObs.peopleLacking} reported vs {awsRequest.outstandingQuantity} outstanding
@@ -306,9 +308,12 @@ export function SitesView({
                       <div className="coverage-bar-caption">
                         {isAwsMode ? (
                           awsRequest ? (
-                            <span>Need <b>{awsRequest.requestedQuantity}</b> · planned <b>{awsRequest.activeCoverageQuantity}</b> · handed off <b>{awsRequest.deliveredQuantity}</b> · <b>{freeInAwsTotal}</b> free in {city.name} · <b className={awsRequest.uncoveredQuantity > 0 ? 'shortage-badge' : 'covered-badge'}>{awsRequest.uncoveredQuantity} uncovered</b></span>
+                            <span className="coverage-figures">{Object.entries({
+                              Needed: awsRequest.requestedQuantity, Planned: awsRequest.activeCoverageQuantity,
+                              'Handed off': awsRequest.deliveredQuantity, 'Still uncovered': awsRequest.uncoveredQuantity,
+                            }).map(([name, value]) => <span key={name}>{name}<b>{value}</b></span>)}</span>
                           ) : (
-                            <span>Open a request · <b>{freeInAwsTotal}</b> free in {city.name}</span>
+                            <span>{awsRequestsStatus === 'ready' ? 'No request yet · Open site to record demand' : awsRequestsStatus === 'error' ? 'Refresh to check demand' : 'Waiting for request data'}</span>
                           )
                         ) : (
                           <span>Need <b>{needCount}</b> · could cover <b>{couldCover}</b> · <b className={unmet > 0 ? 'shortage-badge' : 'covered-badge'}>{unmet} unmet</b></span>
@@ -350,27 +355,7 @@ export function SitesView({
             </article>
           )
         })}
-      </div>
-
-      {publicRefs.length > 0 && (
-        <aside className="card panel public-ref-card" aria-label="Public reference directories">
-          <div className="row section-title">
-            <div>
-              <h3>Public Reference Listings ({city.name})</h3>
-              <small>Shown for public transparency only. Never used as collection points or assigned stock.</small>
-            </div>
-            <span className="pill neutral-pill">Public listing, not a participant</span>
-          </div>
-          {publicRefs.map(ref => (
-            <div key={ref.id} className="public-ref-row">
-              <span>{ref.label} · <i>{ref.statusNote}</i></span>
-              <a href={ref.sourceUrl} target="_blank" rel="noreferrer" className="source-link">
-                View public source
-              </a>
-            </div>
-          ))}
-        </aside>
-      )}
+      </div>}
     </div>
   )
 }

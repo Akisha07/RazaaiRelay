@@ -13,13 +13,13 @@ export const siteCities = Object.freeze({
 const maxQuantity = 100000
 const validQuantity = n => Number.isSafeInteger(n) && n > 0 && n <= maxQuantity
 const validOperation = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)
-export const validSite = id => typeof id === 'string' && Object.hasOwn(siteCities, id)
+export const validSite = (id, cities = siteCities) => typeof id === 'string' && Object.hasOwn(cities, id)
 
-export function validateRequest(input) {
+export function validateRequest(input, cities = siteCities) {
   if (Object.keys(input).some(key => !['siteId', 'requestedQuantity', 'clientRequestId'].includes(key))) {
     return 'Send only siteId, requestedQuantity and clientRequestId.'
   }
-  if (!validSite(input.siteId)) return 'Unknown relief site.'
+  if (!validSite(input.siteId, cities)) return 'Unknown relief site.'
   if (!validQuantity(input.requestedQuantity)) return 'Request 1 to 100,000 whole blankets.'
   if (!validOperation(input.clientRequestId)) {
     return 'Use 1 to 128 letters, digits, underscores or hyphens for clientRequestId.'
@@ -36,12 +36,12 @@ function operationKey(clientRequestId) {
   return { PK: { S: 'CREATE_REQUEST#' + clientRequestId }, SK: { S: 'RESULT' } }
 }
 
-function requestView(item, siteId) {
+function requestView(item, siteId, cities = siteCities) {
   const requestedQuantity = Number(item.requestedQuantity?.N)
   const activeCoverageQuantity = Number(item.activeCoverageQuantity?.N)
   const deliveredQuantity = Number(item.deliveredQuantity?.N)
   const version = Number(item.version?.N)
-  if (item.siteId?.S !== siteId || item.cityId?.S !== siteCities[siteId] ||
+  if (item.siteId?.S !== siteId || item.cityId?.S !== cities[siteId] ||
       !item.requestId?.S || !validOperation(item.clientRequestId?.S) ||
       (requestedQuantity !== 0 && !validQuantity(requestedQuantity)) || !Number.isSafeInteger(version) || version < 1 ||
       ![activeCoverageQuantity, deliveredQuantity].every(n => Number.isSafeInteger(n) && n >= 0) ||
@@ -62,27 +62,29 @@ function requestView(item, siteId) {
   }
 }
 
-export function requestStore(db, table) {
+export function requestStore(db, table, getSiteCities = () => siteCities) {
   const read = async Key => (await db.getItem({ TableName: table, Key, ConsistentRead: true })).Item
   const insert = Item => ({
     Put: { TableName: table, Item, ConditionExpression: 'attribute_not_exists(PK)' },
   })
 
   async function list(siteId) {
-    // Six known slots, no scan of future observations, events or retry records.
-    const sites = siteId === undefined ? Object.keys(siteCities) : [siteId]
+    // Six known slots (plus any configured demo slots), no scan of observations or retry records.
+    const cities = await getSiteCities()
+    const sites = siteId === undefined ? Object.keys(cities) : [siteId]
     const rows = await Promise.all(sites.map(async site => {
       const item = await read(activeRequestKey(site))
-      return item && requestView(item, site)
+      return item && requestView(item, site, cities)
     }))
     return rows.filter(Boolean)
   }
 
   async function create({ siteId, requestedQuantity, clientRequestId }, subject) {
+    const cities = await getSiteCities()
     const item = {
       ...activeRequestKey(siteId),
       requestId: { S: 'request-' + randomUUID() },
-      siteId: { S: siteId }, cityId: { S: siteCities[siteId] },
+      siteId: { S: siteId }, cityId: { S: cities[siteId] },
       requestedQuantity: { N: String(requestedQuantity) },
       activeCoverageQuantity: { N: '0' }, deliveredQuantity: { N: '0' },
       status: { S: 'OPEN' }, version: { N: '1' },
@@ -95,7 +97,7 @@ export function requestStore(db, table) {
       requestedQuantity: item.requestedQuantity, createdBy: item.createdBy,
     }
     await db.transactWriteItems({ TransactItems: [insert(item), insert(operation)] })
-    return requestView(item, siteId)
+    return requestView(item, siteId, cities)
   }
 
   async function resolveConflict({ siteId, requestedQuantity, clientRequestId }, subject) {
@@ -124,7 +126,8 @@ export function requestStore(db, table) {
     if (item.requestId?.S !== requestId || item.status?.S !== 'OPEN') {
       return { status: 409, message: 'This request is no longer open at the selected site.' }
     }
-    const request = requestView(item, siteId)
+    const cities = await getSiteCities()
+    const request = requestView(item, siteId, cities)
     const { version, requestedQuantity, deliveredQuantity, activeCoverageQuantity } = request
     if (expectedRequestVersion !== undefined && version !== expectedRequestVersion) {
       return { status: 409, message: 'Request changed. Refresh before reserving supplies.', currentVersion: version }

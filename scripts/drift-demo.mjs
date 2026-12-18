@@ -5,10 +5,13 @@ import { createDemoFixture } from './demo-fixture.mjs'
 import { manifest } from './demo-data.mjs'
 
 const { call } = await createDemoFixture(manifest(new Date().toISOString()))
+// An independent fixture for inspecting the existing park volunteer's custody.
+const legacy = process.argv.includes('--legacy')
+const port = legacy ? 5187 : 5186
 const server = await createServer({
   configFile: false, envDir: false, envPrefix: 'DRIFT_FIXTURE_', cacheDir: 'node_modules/.vite-drift',
-  server: { host: '127.0.0.1', port: 5186, strictPort: true, cors: false,
-    headers: { 'Content-Security-Policy': "connect-src 'self' ws://127.0.0.1:5186 https://api.open-meteo.com" } },
+  server: { host: '127.0.0.1', port, strictPort: true, cors: false,
+    headers: { 'Content-Security-Policy': `connect-src 'self' ws://127.0.0.1:${port} https://api.open-meteo.com` } },
   plugins: [react(), {
     name: 'in-memory-rehearsal',
     enforce: 'pre',
@@ -31,7 +34,7 @@ const server = await createServer({
         let body = ''
         for await (const chunk of req) body += chunk
         const result = await call(req.method + ' ' + route, body, { [key]: item },
-          token.slice(7), Object.fromEntries(url.searchParams))
+          legacy && token === 'Bearer volunteer' ? 'legacyVolunteer' : token.slice(7), Object.fromEntries(url.searchParams))
         res.writeHead(result.statusCode, result.headers).end(result.body)
       })
     },

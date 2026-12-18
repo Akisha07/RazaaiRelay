@@ -435,12 +435,12 @@ export function exactMatchOptionsForSite(needRemaining, stockLots, siteId) {
   return { exact, overage }
 }
 
-export function rankSitesForCity(state, cityId, forecasts = [], now = Date.now()) {
-  const citySites = reliefSitesInCity(cityId)
+export function rankSitesForCity(state, cityId, forecasts = [], now = Date.now(), extraSites = []) {
+  const citySites = reliefSitesInCity(cityId, extraSites)
   const freeInCity = cityFreeStockTotal(state.stockLots, cityId)
 
   const rows = citySites.map(site => {
-    const forecastLow = overnightMinimumForPlace(site.id, forecasts, { on: now })?.minimum ?? null
+    const forecastLow = overnightMinimumForPlace(site.id, forecasts, { on: now, extraPlaces: extraSites })?.minimum ?? null
     const latestObs = latestObservationForSite(state.observations, site.id)
     const freshness = latestObs ? getFreshness(latestObs.reportedAt, now, state.thresholds) : null
     const request = requestForSite(state.requests, site.id)

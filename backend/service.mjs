@@ -1,5 +1,4 @@
-import { regionalPoints, regionalTasks } from './places.mjs'
-import { siteCities } from './requests.mjs'
+import { loadConfiguredPlaces, resolvePlaces } from './places.mjs'
 import { destinationWrites, labelCode } from './handoff.mjs'
 import { fieldStore } from './field.mjs'
 import { randomUUID } from 'node:crypto'
@@ -38,7 +37,9 @@ function missionConflict(error) {
 
 // The six canonical site IDs are city-prefixed locality names. Only format
 // the validated, persisted site, never free text from a linked mission POST.
-function siteDestination(siteId) {
+function siteDestination(siteId, sites = []) {
+  const custom = sites.find(s => s.id === siteId)
+  if (custom) return custom.areaName + ', ' + custom.cityName
   const [city, ...area] = siteId.split('-').map(word => word[0].toUpperCase() + word.slice(1))
   return area.join(' ') + ', ' + city
 }
@@ -135,131 +136,11 @@ function parseGroups(rawGroups) {
 }
 
 export function createHandler(db, table, clientId, missionsTable = null, coordinatorGroup = null, reliefTable = null) {
-  const tasks = reliefTable ? [...legacyTasks, ...regionalTasks] : legacyTasks
-  const points = reliefTable ? [...legacyPoints, ...regionalPoints] : legacyPoints
-  const requests = requestStore(db, reliefTable)
   const key = task => ({ TableName: table, Key: { bundleId: { S: task.bundleId } } })
   const read = async task => (await db.getItem({ ...key(task), ConsistentRead: true })).Item
   const readMission = async missionId => (await db.getItem({
     TableName: missionsTable, Key: { missionId: { S: missionId } }, ConsistentRead: true,
   })).Item
-
-  async function readBundle(task) {
-    const item = await read(task)
-    return { task, item, state: checkItem(task, item) }
-  }
-
-  // Mission records only reference catalog tasks, and every stored field must
-  // still match the catalog, so a mission can never promise a bundle that does
-  // not exist or that changed shape.
-  function missionTaskList(missionItem) {
-    const stored = missionItem?.tasks?.L
-    if (!Array.isArray(stored) || stored.length < 1) throw new Error('Inconsistent mission record')
-    const seen = new Set()
-    return stored.map(entry => {
-      const task = tasks.find(candidate => candidate.taskId === entry?.M?.taskId?.S)
-      if (!task || entry.M.bundleId?.S !== task.bundleId || entry.M.pointId?.S !== task.pointId ||
-          entry.M.blankets?.N !== String(task.blankets) || seen.has(task.taskId)) {
-        throw new Error('Inconsistent mission record')
-      }
-      seen.add(task.taskId)
-      return task
-    })
-  }
-
-  function missionLink(item) {
-    if (!item.requestId && !item.siteId && !item.missionCoverageQuantity) return null
-    const requestId = item.requestId?.S
-    const siteId = item.siteId?.S
-    const missionCoverageQuantity = Number(item.missionCoverageQuantity?.N)
-    if (!validId(requestId) || !validSite(siteId) || item.destination?.S !== siteDestination(siteId) ||
-        missionCoverageQuantity !== missionTaskList(item).reduce((sum, task) => sum + task.blankets, 0)) {
-      throw new Error('Inconsistent mission linkage')
-    }
-    return { requestId, siteId, missionCoverageQuantity }
-  }
-
-  function missionView(missionItem, rows) {
-    const state = missionItem?.state?.S
-    const requirement = Number(missionItem?.requirement?.N)
-    if (!MISSION_STATES.includes(state) || !Number.isSafeInteger(requirement) || requirement < 1) {
-      throw new Error('Inconsistent mission record')
-    }
-    const byBundle = new Map(rows.map(row => [row.task.bundleId, row]))
-    const view = state === 'CANCELLED' ? [] : missionTaskList(missionItem).map(task => {
-      const row = byBundle.get(task.bundleId)
-      if (!row) throw new Error('Inconsistent mission record')
-      return {
-        taskId: task.taskId, bundleId: task.bundleId, pointId: task.pointId,
-        blankets: task.blankets, state: row.state, owner: row.item.owner?.S ?? null,
-        labelCode: labelCode(missionItem, task),
-        issue: row.item.issue?.S, issueAt: row.item.issueAt?.S,
-        pickedUpAt: row.item.pickedUpAt?.S ?? null,
-        arrivedAt: row.item.arrivedAt?.S ?? null,
-        deliveredAt: row.item.deliveredAt?.S ?? null, deliveredBy: row.item.deliveredBy?.S ?? null,
-        recoveryReason: row.item.recoveryReason?.S ?? null, recoveryAt: row.item.recoveryAt?.S ?? null,
-      }
-    })
-    return {
-      missionId: missionItem.missionId?.S,
-      ...missionLink(missionItem),
-      destination: missionItem.destination?.S,
-      requirement,
-      state,
-      createdBy: missionItem.createdBy?.S ?? null,
-      createdAt: missionItem.createdAt?.S ?? null,
-      approvedBy: missionItem.approvedBy?.S ?? null,
-      approvedAt: missionItem.approvedAt?.S ?? null,
-      cancelledAt: missionItem.cancelledAt?.S ?? null,
-      tasks: view,
-      progress: {
-        total: view.length,
-        available: state === 'APPROVED' ? view.filter(task => task.state === 'AVAILABLE').length : 0,
-        claimed: view.filter(task => task.state !== 'AVAILABLE').length,
-        delivered: view.filter(task => task.state === 'DELIVERED').length,
-        pickedUp: view.filter(task => task.state === 'PICKED_UP').length,
-        committed: view.reduce((sum, task) => sum + task.blankets, 0),
-      },
-    }
-  }
-
-  async function loadMission(missionItem) {
-    const rows = await Promise.all(missionTaskList(missionItem).map(readBundle))
-    return missionView(missionItem, rows)
-  }
-
-  // Collection-point stock counted from DynamoDB, never from local state.
-  // Buckets are exclusive: available, reserved (draft mission), approved,
-  // claimed and picked up always sum to the point's total.
-  function inventoryView(rows) {
-    const blankets = group => group.reduce((sum, row) => sum + row.task.blankets, 0)
-    return points.filter(point => !point.cityId || rows.some(r => r.task.pointId === point.id)).map(point => {
-      const atPoint = rows.filter(row => row.task.pointId === point.id)
-      const phase = row => row.item.missionState?.S
-      return {
-        ...point,
-        total: blankets(atPoint),
-        available: blankets(atPoint.filter(row => row.state === 'AVAILABLE' && !phase(row))),
-        reserved: blankets(atPoint.filter(row => row.state === 'AVAILABLE' && phase(row) === 'DRAFT')),
-        approved: blankets(atPoint.filter(row => row.state === 'AVAILABLE' && phase(row) === 'APPROVED')),
-        claimed: blankets(atPoint.filter(row => row.state === 'CLAIMED')),
-        delivered: blankets(atPoint.filter(row => row.state === 'DELIVERED')),
-        pickedUp: blankets(atPoint.filter(row => row.state === 'PICKED_UP')),
-      }
-    })
-  }
-
-  function optionsView(rows) {
-    return rows.map(row => ({
-      ...(row.task.cityId && { cityId: row.task.cityId }),
-      taskId: row.task.taskId,
-      bundleId: row.task.bundleId,
-      pointId: row.task.pointId,
-      blankets: row.task.blankets,
-      state: row.state,
-      missionState: row.item.missionState?.S ?? null,
-    }))
-  }
 
   // One page stays under the table's per-request read cap; the missions table
   // only ever holds mission records, so a plain scan is enough to list them.
@@ -281,59 +162,199 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
     return items
   }
 
-  const field = fieldStore(db, reliefTable, requests, cancellation, missionConflict)
+  function scopedServices(catalog) {
+    const tasks = reliefTable ? [...legacyTasks, ...catalog.tasks] : legacyTasks
+    const points = reliefTable ? [...legacyPoints, ...catalog.points] : legacyPoints
+    const siteCitiesMap = catalog.siteCities
+    const sites = catalog.sites
+    const requests = requestStore(db, reliefTable, () => siteCitiesMap)
 
-  async function cancellation(missionId, subject) {
-    const missionItem = await readMission(missionId)
-    if (!missionItem) return { status: 404, message: 'Unknown mission.' }
-    const phase = missionItem.state?.S
-    const link = missionLink(missionItem)
-    if (phase === 'CANCELLED') return { status: 200, cancelled: true, replay: true, missionId, ...link }
-    if (!['DRAFT', 'APPROVED'].includes(phase)) throw new Error('Inconsistent mission record')
-    const rows = await Promise.all(missionTaskList(missionItem).map(readBundle))
-    if (rows.some(row => row.state !== 'AVAILABLE' || row.item.missionId?.S !== missionId ||
-        row.item.missionState?.S !== phase)) {
-      return { status: 409, message: 'A package has been claimed or collected. It must not be silently unassigned.' }
+    async function readBundle(task) {
+      const item = await read(task)
+      return { task, item, state: checkItem(task, item) }
     }
-    const writes = [
-      {
-        Update: {
-          TableName: missionsTable,
-          Key: { missionId: { S: missionId } },
-          UpdateExpression: 'SET #state = :cancelled, #cancelledAt = :now, #cancelledBy = :by',
-          ConditionExpression: link
-            ? '#state = :phase AND requestId = :request AND siteId = :site AND missionCoverageQuantity = :coverage'
-            : '#state = :phase',
-          ExpressionAttributeNames: {
-            '#state': 'state', '#cancelledAt': 'cancelledAt', '#cancelledBy': 'cancelledBy',
-          },
-          ExpressionAttributeValues: {
-            ':cancelled': { S: 'CANCELLED' }, ':now': { S: new Date().toISOString() },
-            ':by': { S: subject }, ':phase': { S: phase },
-            ...(link && {
-              ':request': missionItem.requestId, ':site': missionItem.siteId, ':coverage': missionItem.missionCoverageQuantity,
-            }),
+
+    // Mission records only reference catalog tasks, and every stored field must
+    // still match the catalog, so a mission can never promise a bundle that does
+    // not exist or that changed shape.
+    function missionTaskList(missionItem) {
+      const stored = missionItem?.tasks?.L
+      if (!Array.isArray(stored) || stored.length < 1) throw new Error('Inconsistent mission record')
+      const seen = new Set()
+      return stored.map(entry => {
+        const task = tasks.find(candidate => candidate.taskId === entry?.M?.taskId?.S)
+        if (!task || entry.M.bundleId?.S !== task.bundleId || entry.M.pointId?.S !== task.pointId ||
+            entry.M.blankets?.N !== String(task.blankets) || seen.has(task.taskId)) {
+          throw new Error('Inconsistent mission record')
+        }
+        seen.add(task.taskId)
+        return task
+      })
+    }
+
+    function missionLink(item) {
+      if (!item.requestId && !item.siteId && !item.missionCoverageQuantity) return null
+      const requestId = item.requestId?.S
+      const siteId = item.siteId?.S
+      const missionCoverageQuantity = Number(item.missionCoverageQuantity?.N)
+      if (!validId(requestId) || !validSite(siteId, siteCitiesMap) || item.destination?.S !== siteDestination(siteId, sites) ||
+          missionCoverageQuantity !== missionTaskList(item).reduce((sum, task) => sum + task.blankets, 0)) {
+        throw new Error('Inconsistent mission linkage')
+      }
+      return { requestId, siteId, missionCoverageQuantity }
+    }
+
+    function missionView(missionItem, rows) {
+      const state = missionItem?.state?.S
+      const requirement = Number(missionItem?.requirement?.N)
+      if (!MISSION_STATES.includes(state) || !Number.isSafeInteger(requirement) || requirement < 1) {
+        throw new Error('Inconsistent mission record')
+      }
+      const byBundle = new Map(rows.map(row => [row.task.bundleId, row]))
+      const view = state === 'CANCELLED' ? [] : missionTaskList(missionItem).map(task => {
+        const row = byBundle.get(task.bundleId)
+        if (!row) throw new Error('Inconsistent mission record')
+        return {
+          taskId: task.taskId, bundleId: task.bundleId, pointId: task.pointId,
+          blankets: task.blankets, state: row.state, owner: row.item.owner?.S ?? null,
+          labelCode: labelCode(missionItem, task),
+          issue: row.item.issue?.S, issueAt: row.item.issueAt?.S,
+          pickedUpAt: row.item.pickedUpAt?.S ?? null,
+          arrivedAt: row.item.arrivedAt?.S ?? null,
+          deliveredAt: row.item.deliveredAt?.S ?? null, deliveredBy: row.item.deliveredBy?.S ?? null,
+          recoveryReason: row.item.recoveryReason?.S ?? null, recoveryAt: row.item.recoveryAt?.S ?? null,
+          ...(row.item.previousDestination?.S && {
+            previousDestination: row.item.previousDestination.S,
+            previousDestinationAt: row.item.previousDestinationAt?.S ?? null,
+          }),
+        }
+      })
+      return {
+        missionId: missionItem.missionId?.S,
+        ...missionLink(missionItem),
+        destination: missionItem.destination?.S,
+        requirement,
+        state,
+        createdBy: missionItem.createdBy?.S ?? null,
+        createdAt: missionItem.createdAt?.S ?? null,
+        approvedBy: missionItem.approvedBy?.S ?? null,
+        approvedAt: missionItem.approvedAt?.S ?? null,
+        cancelledAt: missionItem.cancelledAt?.S ?? null,
+        tasks: view,
+        progress: {
+          total: view.length,
+          available: state === 'APPROVED' ? view.filter(task => task.state === 'AVAILABLE').length : 0,
+          claimed: view.filter(task => task.state !== 'AVAILABLE').length,
+          delivered: view.filter(task => task.state === 'DELIVERED').length,
+          pickedUp: view.filter(task => task.state === 'PICKED_UP').length,
+          committed: view.reduce((sum, task) => sum + task.blankets, 0),
+        },
+      }
+    }
+
+    async function loadMission(missionItem) {
+      const rows = await Promise.all(missionTaskList(missionItem).map(readBundle))
+      return missionView(missionItem, rows)
+    }
+
+    // Collection-point stock counted from DynamoDB, never from local state.
+    // Buckets are exclusive: available, reserved (draft mission), approved,
+    // claimed and picked up always sum to the point's total.
+    function inventoryView(rows) {
+      const blankets = group => group.reduce((sum, row) => sum + row.task.blankets, 0)
+      return points.filter(point => !point.cityId || rows.some(r => r.task.pointId === point.id)).map(point => {
+        const atPoint = rows.filter(row => row.task.pointId === point.id)
+        const phase = row => row.item.missionState?.S
+        return {
+          ...point,
+          total: blankets(atPoint),
+          available: blankets(atPoint.filter(row => row.state === 'AVAILABLE' && !phase(row))),
+          reserved: blankets(atPoint.filter(row => row.state === 'AVAILABLE' && phase(row) === 'DRAFT')),
+          approved: blankets(atPoint.filter(row => row.state === 'AVAILABLE' && phase(row) === 'APPROVED')),
+          claimed: blankets(atPoint.filter(row => row.state === 'CLAIMED')),
+          delivered: blankets(atPoint.filter(row => row.state === 'DELIVERED')),
+          pickedUp: blankets(atPoint.filter(row => row.state === 'PICKED_UP')),
+        }
+      })
+    }
+
+    function optionsView(rows) {
+      return rows.map(row => ({
+        ...(row.task.cityId && { cityId: row.task.cityId }),
+        taskId: row.task.taskId,
+        bundleId: row.task.bundleId,
+        pointId: row.task.pointId,
+        blankets: row.task.blankets,
+        state: row.state,
+        missionState: row.item.missionState?.S ?? null,
+        ...(row.item.previousDestination?.S && {
+          previousDestination: row.item.previousDestination.S,
+          previousDestinationAt: row.item.previousDestinationAt?.S ?? null,
+        }),
+      }))
+    }
+
+    async function cancellation(missionId, subject) {
+      const missionItem = await readMission(missionId)
+      if (!missionItem) return { status: 404, message: 'Unknown mission.' }
+      const phase = missionItem.state?.S
+      const link = missionLink(missionItem)
+      if (phase === 'CANCELLED') return { status: 200, cancelled: true, replay: true, missionId, ...link }
+      if (!['DRAFT', 'APPROVED'].includes(phase)) throw new Error('Inconsistent mission record')
+      const rows = await Promise.all(missionTaskList(missionItem).map(readBundle))
+      if (rows.some(row => row.state !== 'AVAILABLE' || row.item.missionId?.S !== missionId ||
+          row.item.missionState?.S !== phase)) {
+        return { status: 409, message: 'A package has been claimed or collected. It must not be silently unassigned.' }
+      }
+      const cancelledAt = new Date().toISOString()
+      const prevDest = phase === 'APPROVED' ? missionItem.destination?.S?.trim() || null : null
+      const writes = [
+        {
+          Update: {
+            TableName: missionsTable,
+            Key: { missionId: { S: missionId } },
+            UpdateExpression: 'SET #state = :cancelled, #cancelledAt = :now, #cancelledBy = :by',
+            ConditionExpression: link
+              ? '#state = :phase AND requestId = :request AND siteId = :site AND missionCoverageQuantity = :coverage'
+              : '#state = :phase',
+            ExpressionAttributeNames: {
+              '#state': 'state', '#cancelledAt': 'cancelledAt', '#cancelledBy': 'cancelledBy',
+            },
+            ExpressionAttributeValues: {
+              ':cancelled': { S: 'CANCELLED' }, ':now': { S: cancelledAt },
+              ':by': { S: subject }, ':phase': { S: phase },
+              ...(link && {
+                ':request': missionItem.requestId, ':site': missionItem.siteId, ':coverage': missionItem.missionCoverageQuantity,
+              }),
+            },
           },
         },
-      },
-      ...rows.map(row => ({
-        Update: {
-          TableName: table, Key: { bundleId: { S: row.task.bundleId } },
-          UpdateExpression: 'REMOVE #mission, #phase, #assignment, #recovery, #recoveryAt',
-          ConditionExpression: '#state = :available AND attribute_not_exists(#owner) AND #mission = :mission AND #phase = :phase',
-          ExpressionAttributeNames: {
-            '#state': 'state', '#owner': 'owner', '#mission': 'missionId',
-            '#phase': 'missionState', '#assignment': 'assignmentId', '#recovery': 'recoveryReason', '#recoveryAt': 'recoveryAt',
+        ...rows.map(row => ({
+          Update: {
+            TableName: table, Key: { bundleId: { S: row.task.bundleId } },
+            UpdateExpression: prevDest
+              ? 'SET #prevDest = :prevDest, #prevDestAt = :now REMOVE #mission, #phase, #assignment, #recovery, #recoveryAt'
+              : 'REMOVE #mission, #phase, #assignment, #recovery, #recoveryAt',
+            ConditionExpression: '#state = :available AND attribute_not_exists(#owner) AND #mission = :mission AND #phase = :phase',
+            ExpressionAttributeNames: {
+              '#state': 'state', '#owner': 'owner', '#mission': 'missionId',
+              '#phase': 'missionState', '#assignment': 'assignmentId', '#recovery': 'recoveryReason', '#recoveryAt': 'recoveryAt',
+              ...(prevDest && { '#prevDest': 'previousDestination', '#prevDestAt': 'previousDestinationAt' }),
+            },
+            ExpressionAttributeValues: {
+              ':available': { S: 'AVAILABLE' }, ':mission': { S: missionId },
+              ':phase': { S: phase },
+              ...(prevDest && { ':prevDest': { S: prevDest }, ':now': { S: cancelledAt } }),
+            },
           },
-          ExpressionAttributeValues: {
-            ':available': { S: 'AVAILABLE' }, ':mission': { S: missionId },
-            ':phase': { S: phase },
-          },
-        },
-      })),
-    ]
-    if (link) writes.push(field.activity(link.siteId, subject, 'Cancelled mission · freed ' + link.missionCoverageQuantity + ' blankets', { missionId }))
-    return { link, writes }
+        })),
+      ]
+      if (link) writes.push(field.activity(link.siteId, subject, 'Cancelled mission · freed ' + link.missionCoverageQuantity + ' blankets', { missionId }))
+      return { link, writes }
+    }
+
+    const field = fieldStore(db, reliefTable, requests, cancellation, missionConflict, () => siteCitiesMap)
+    return { tasks, points, siteCitiesMap, sites, requests, field, readBundle, missionTaskList, missionLink, missionView, loadMission, inventoryView, optionsView, cancellation }
   }
 
   return async event => {
@@ -344,6 +365,16 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       return reply(401, { message: 'Volunteer sign-in required.' })
     }
     const subject = claims.sub
+    const configured = reliefTable ? await loadConfiguredPlaces(db, reliefTable) : null
+    const catalog = resolvePlaces(configured, Boolean(reliefTable))
+    const hasConfiguredPlaces = catalog.extraSites.length > 0 || catalog.extraPoints.length > 0
+    const placesPayload = hasConfiguredPlaces
+      ? { places: { sites: catalog.extraSites, points: catalog.extraPoints } }
+      : {}
+    const {
+      tasks, points, siteCitiesMap, sites, requests, field,
+      readBundle, missionTaskList, missionLink, missionView, loadMission, inventoryView, optionsView, cancellation,
+    } = scopedServices(catalog)
 
     // Coordinator role comes from the signed cognito:groups claim. Frontend
     // changes cannot forge it, and a volunteer token never carries it.
@@ -384,8 +415,8 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           const denied = requireCoordinator(reliefTable)
           if (denied) return denied
           const site = event.queryStringParameters?.siteId
-          if (site !== undefined && !validSite(site)) return reply(400, { message: 'Unknown site.' })
-          return reply(200, await field.list(site))
+          if (site !== undefined && !validSite(site, siteCitiesMap)) return reply(400, { message: 'Unknown site.' })
+          return reply(200, { ...(await field.list(site)), ...placesPayload })
         }
         const { value, error } = jsonBody(event)
         if (error) return reply(400, { message: error })
@@ -397,11 +428,11 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         if (denied) return denied
         if (event.routeKey === 'GET /requests') {
           const siteId = event.queryStringParameters?.siteId
-          if (siteId !== undefined && !validSite(siteId)) return reply(400, { message: 'Unknown relief site.' })
-          return reply(200, { requests: await requests.list(siteId) })
+          if (siteId !== undefined && !validSite(siteId, siteCitiesMap)) return reply(400, { message: 'Unknown relief site.' })
+          return reply(200, { requests: await requests.list(siteId), ...placesPayload })
         }
         const { value, error } = jsonBody(event)
-        const problem = error || validateRequest(value)
+        const problem = error || validateRequest(value, siteCitiesMap)
         if (problem) return reply(400, { message: problem })
         try {
           return reply(201, { request: await requests.create(value, subject), replay: false })
@@ -447,6 +478,9 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             ...task,
             ...context, state, destination, mine, ...(missionLabel && { missionLabel, labelCode: code }),
             ...(mine && { issue: item.issue?.S, pickedUpAt: item.pickedUpAt?.S, arrivedAt: item.arrivedAt?.S, deliveredAt: item.deliveredAt?.S }),
+            ...(item.previousDestination?.S && (state === 'AVAILABLE' || mine)
+              ? { previousDestination: item.previousDestination.S, previousDestinationAt: item.previousDestinationAt?.S ?? null }
+              : {}),
             ...(state === 'AVAILABLE' && item.missionState?.S === 'APPROVED' || mine && item.missionId
               ? { assignmentId: assignmentOf(item) } : {}),
             ...(mine && item.claimId ? { claimId: item.claimId.S } : {}),
@@ -460,7 +494,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           available: pickups.filter(p => p.pointId === point.id && p.state === 'AVAILABLE' &&
             p.missionState === 'APPROVED').reduce((sum, p) => sum + p.blankets, 0),
         }))
-        return reply(200, { collectionPoints, pickups })
+        return reply(200, { collectionPoints, pickups, ...placesPayload })
       }
 
       if (event.routeKey === 'POST /pickups/{taskId}/claim') {
@@ -670,7 +704,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         const missions = missionItems.map(item => missionView(item, rows))
           .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '') ||
             a.missionId.localeCompare(b.missionId))
-        return reply(200, { inventory: inventoryView(rows), options: optionsView(rows), missions })
+        return reply(200, { inventory: inventoryView(rows), options: optionsView(rows), missions, ...placesPayload })
       }
 
       if (event.routeKey === 'POST /missions') {
@@ -681,7 +715,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         const { destination, requirement, taskIds, requestId, siteId, expectedRequestVersion } = parsed.value
         const linked = ['requestId', 'siteId', 'expectedRequestVersion', 'missionCoverageQuantity']
           .some(field => Object.hasOwn(parsed.value, field))
-        if (linked && (!validId(requestId) || !validSite(siteId) ||
+        if (linked && (!validId(requestId) || !validSite(siteId, siteCitiesMap) ||
             !Number.isSafeInteger(expectedRequestVersion) || expectedRequestVersion < 1 ||
             Object.keys(parsed.value).some(field => !['requestId', 'siteId', 'expectedRequestVersion', 'taskIds', 'requirement'].includes(field)))) {
           return reply(400, { message: 'Supply requestId, siteId, expectedRequestVersion, taskIds and optionally requirement. The server determines destination and coverage.' })
@@ -702,7 +736,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           }
           const task = tasks.find(t => t.taskId === taskId)
           if (!task) return reply(400, { message: 'Unknown pickup task.' })
-          if (task.cityId && (!linked || task.cityId !== siteCities[siteId])) {
+          if (task.cityId && (!linked || task.cityId !== siteCitiesMap[siteId])) {
             return reply(400, { message: 'Choose packages from the destination city and link the site request.' })
           }
           selected.push(task)
@@ -733,7 +767,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         const now = new Date().toISOString()
         const missionItem = {
           missionId: { S: missionId },
-          destination: { S: linked ? siteDestination(coverage.request.siteId) : destination.trim() },
+          destination: { S: linked ? siteDestination(coverage.request.siteId, sites) : destination.trim() },
           requirement: { N: String(requirement ?? committed) },
           ...(linked && {
             requestId: { S: coverage.request.requestId },

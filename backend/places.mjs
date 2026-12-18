@@ -28,3 +28,100 @@ export const regionalTasks = [
   taskId: 'demo26-pick-' + code, bundleId: 'demo26-bag-' + code, code, blankets,
   pointId: regionalPoints[index].id, cityId: regionalPoints[index].cityId,
 }))
+
+export const PLACES_CONFIG_KEY = Object.freeze({ PK: { S: 'CONFIG#PLACES' }, SK: { S: 'ACTIVE' } })
+export const STATIC_SITE_CITIES = Object.freeze(Object.fromEntries(RELIEF_SITE_DATA.map(([id, , cityId]) => [id, cityId])))
+
+const VALID_CITIES = { delhi: 'Delhi', mumbai: 'Mumbai' }
+const PLACE_ID = /^(delhi|mumbai)-[a-z0-9-]{2,64}$/
+const finiteCoord = n => typeof n === 'number' && Number.isFinite(n) && n >= -180 && n <= 180
+
+export function normalizeConfiguredPlaces(raw) {
+  if (!raw || typeof raw !== 'object') return { sites: [], points: [], tasks: [] }
+  const sites = (Array.isArray(raw.sites) ? raw.sites : [])
+    .filter(s => s && PLACE_ID.test(s.id) && Object.hasOwn(VALID_CITIES, s.cityId) &&
+      typeof s.areaName === 'string' && s.areaName.trim() && finiteCoord(s.latitude) && finiteCoord(s.longitude))
+    .map(s => {
+      const areaName = s.areaName.trim()
+      const cityName = VALID_CITIES[s.cityId]
+      return {
+        id: s.id,
+        areaName,
+        cityId: s.cityId,
+        cityName,
+        latitude: Number(s.latitude),
+        longitude: Number(s.longitude),
+        name: typeof s.name === 'string' && s.name.trim() ? s.name.trim() : `DEMO · ${areaName} (simulated)`,
+        demo: true,
+      }
+    })
+  const points = (Array.isArray(raw.points) ? raw.points : [])
+    .filter(p => p && PLACE_ID.test(p.id) && Object.hasOwn(VALID_CITIES, p.cityId) &&
+      typeof (p.area || p.areaName) === 'string' && (p.area || p.areaName).trim() &&
+      finiteCoord(p.latitude) && finiteCoord(p.longitude))
+    .map(p => {
+      const area = String(p.area || p.areaName).trim()
+      const cityName = VALID_CITIES[p.cityId]
+      return {
+        id: p.id,
+        area,
+        cityId: p.cityId,
+        latitude: Number(p.latitude),
+        longitude: Number(p.longitude),
+        name: typeof p.name === 'string' && p.name.trim() ? p.name.trim() : `DEMO · ${area}, ${cityName}`,
+        demo: true,
+      }
+    })
+  const pointCities = new Map([
+    ...regionalPoints.map(p => [p.id, p.cityId]),
+    ...points.map(p => [p.id, p.cityId]),
+  ])
+  const tasks = (Array.isArray(raw.tasks) ? raw.tasks : [])
+    .filter(t => t && typeof t.taskId === 'string' && /^[a-zA-Z0-9_-]{3,80}$/.test(t.taskId) &&
+      typeof t.bundleId === 'string' && /^[a-zA-Z0-9_-]{3,80}$/.test(t.bundleId) &&
+      typeof t.code === 'string' && /^[A-Z0-9]{2,8}$/.test(t.code) &&
+      Number.isSafeInteger(t.blankets) && t.blankets > 0 && t.blankets <= 100000 &&
+      pointCities.get(t.pointId) === t.cityId)
+    .map(t => ({
+      taskId: t.taskId,
+      bundleId: t.bundleId,
+      code: t.code,
+      blankets: t.blankets,
+      pointId: t.pointId,
+      cityId: t.cityId,
+      demo: true,
+    }))
+  return { sites, points, tasks }
+}
+
+export function resolvePlaces(configured, withRegional = true) {
+  const clean = normalizeConfiguredPlaces(configured)
+  const baseSites = RELIEF_SITE_DATA.map(([id, areaName, cityId, latitude, longitude, name]) => ({
+    id, areaName, cityId, cityName: VALID_CITIES[cityId], latitude, longitude, name, demo: true,
+  }))
+  const knownSiteIds = new Set(baseSites.map(s => s.id))
+  const extraSites = clean.sites.filter(s => !knownSiteIds.has(s.id))
+  const knownPointIds = new Set(regionalPoints.map(p => p.id))
+  const extraPoints = clean.points.filter(p => !knownPointIds.has(p.id))
+  const knownTaskIds = new Set(regionalTasks.map(t => t.taskId))
+  const extraTasks = clean.tasks.filter(t => !knownTaskIds.has(t.taskId))
+  const sites = [...baseSites, ...extraSites]
+  return {
+    sites,
+    extraSites,
+    points: withRegional ? [...regionalPoints, ...extraPoints] : [],
+    extraPoints: withRegional ? extraPoints : [],
+    tasks: withRegional ? [...regionalTasks, ...extraTasks] : [],
+    siteCities: Object.freeze(Object.fromEntries(sites.map(s => [s.id, s.cityId]))),
+  }
+}
+
+export async function loadConfiguredPlaces(db, reliefTable) {
+  if (!db || !reliefTable) return null
+  try {
+    const res = await db.getItem({ TableName: reliefTable, Key: PLACES_CONFIG_KEY, ConsistentRead: true })
+    return res?.Item?.data?.S ? JSON.parse(res.Item.data.S) : null
+  } catch {
+    return null
+  }
+}

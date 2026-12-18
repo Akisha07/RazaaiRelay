@@ -32,7 +32,7 @@ function batch(name, writes) {
   return { name, marker, writes: [...writes, relief({ ...marker, digest: S(digest(writes)) })] }
 }
 
-export function manifest(anchor = '2026-12-18T11:30:00.000Z') {
+export function manifest(anchor = '2026-12-18T13:00:00.000Z') {
   const now = Date.parse(anchor)
   const sites = fixtures.map(([siteId, quantity, exposure, hours, verified, counts]) => {
     const [, , cityId, latitude, longitude, displayName] = RELIEF_SITE_DATA.find(r => r[0] === siteId)
@@ -45,7 +45,7 @@ export function manifest(anchor = '2026-12-18T11:30:00.000Z') {
       PK, SK, ...common, cityId: S(cityId), latitude: N(latitude), longitude: N(longitude),
       demo: { BOOL: true }, label: S('DEMO · ' + displayName), createdAt: S(new Date(at).toISOString()),
       clientRequestId: S(client), activeCoverageQuantity: N(0), deliveredQuantity: N(0),
-      deliverBy: S(new Date(now + 8 * 3600000).toISOString()),
+      deliverBy: S(new Date(now + 52 * 3600000).toISOString()),
       status: S('OPEN'), evidenceStatus: S('DEMO'), version: N(1),
     }
     const ageBands = counts ? { unknown: false, band0to5: counts[0], band6to17: counts[1],

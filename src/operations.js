@@ -42,9 +42,9 @@ export function selectedCoverage(bundles = [], selectedTaskIds = []) {
     .reduce((sum, bundle) => sum + bundle.blankets, 0)
 }
 
-export function validateRequestDraft(siteId, quantityInput) {
-  if (!getReliefSite(siteId)) {
-    return { valid: false, quantity: null, error: 'Select one of the six canonical relief sites.' }
+export function validateRequestDraft(siteId, quantityInput, extraSites) {
+  if (!getReliefSite(siteId, extraSites)) {
+    return { valid: false, quantity: null, error: 'Select a valid relief site.' }
   }
   const trimmed = String(quantityInput ?? '').trim()
   if (!trimmed) {
@@ -233,4 +233,28 @@ export function deriveAwsFourStateLedger(liveData) {
       missions,
     },
   }
+}
+
+// Display scope only. A bag always follows its collection point, including after handoff.
+export function inventoryScope(data, city) {
+  if (!data || city === 'all') return data
+  const inventory = data.inventory.filter(p => (p.cityId || 'historical') === city)
+  const points = new Set(inventory.map(p => p.id))
+  const matches = bag => points.has(bag.pointId)
+  return {
+    inventory, options: data.options.filter(matches),
+    missions: data.missions.map(m => ({ ...m, tasks: m.tasks.filter(matches) })).filter(m => m.tasks.length),
+  }
+}
+
+export function custodyStage(task) {
+  if (task.state === 'DELIVERED') return 'Handoff reported'
+  if (task.state === 'PICKED_UP') return task.arrivedAt ? 'Arrived' : 'Collected'
+  return task.state === 'CLAIMED' ? 'Claimed' : 'Available'
+}
+
+export function missingCustody(task) {
+  return [['assignmentId', 'current assignment'], ['claimId', 'claim record'],
+    ['pickedUpAt', 'collection time'], ['labelCode', 'package label'], ['destination', 'destination']]
+    .filter(([key]) => !task[key]).map(([, label]) => label)
 }

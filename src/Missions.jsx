@@ -15,9 +15,15 @@ function recoveryLabel(reason) {
   return recoveryReasonLabels[reason] ?? 'Volunteer release'
 }
 
+function lastUpdate(task) {
+  const time = [task.issueAt, task.deliveredAt, task.arrivedAt, task.pickedUpAt, task.recoveryAt]
+    .map(Date.parse).filter(Number.isFinite).sort((a, b) => b - a)[0]
+  return time && !(task.state === 'CLAIMED' && !task.pickedUpAt) ? formatIstTimestamp(new Date(time)) : 'Time not recorded'
+}
+
 function plainPickupStep(task, isDraft) {
   if (task.state === 'DELIVERED') return 'Volunteer-reported handoff'
-  if (task.state === 'PICKED_UP') return 'With volunteer (Collected at hub)'
+  if (task.state === 'PICKED_UP') return task.arrivedAt ? 'Arrived · With volunteer' : 'Collected · With volunteer'
   if (task.state === 'CLAIMED') return 'Reserved · Claimed (not yet collected)'
   if (task.recoveryReason && !isDraft) return 'Released · ' + recoveryLabel(task.recoveryReason)
   return isDraft ? 'Reserved (Draft)' : 'Unclaimed pickup'
@@ -34,19 +40,20 @@ export function Missions({
   onApproveAwsMission,
   onCancelAwsMission,
   onRefreshAws,
-  onInspectSupplies,
   onOpenSite,
 }) {
   const isAwsMode = mode === 'aws'
+  const [historical, setHistorical] = useState(false)
   const [printing, setPrinting] = useState(false)
   const [expandedMissionId, setExpandedMissionId] = useState(null)
 
   if (isAwsMode) {
-    const missions = Array.isArray(liveAwsData?.missions) ? liveAwsData.missions : []
+    const all = Array.isArray(liveAwsData?.missions) ? liveAwsData.missions : []
+    const missions = all.filter(m => historical ? !m.siteId : Boolean(m.siteId))
     const inventory = Array.isArray(liveAwsData?.inventory) ? liveAwsData.inventory : []
     const pointArea = id => inventory.find(p => p.id === id)?.name ?? 'Collection point'
 
-    if (printing) return <PackageLabels missions={missions} inventory={inventory} close={() => setPrinting(false)} />
+    if (printing) return <PackageLabels missions={all} inventory={inventory} close={() => setPrinting(false)} />
 
     const ordered = [
       ...missions.filter(m => m.state === 'DRAFT').reverse(),
@@ -72,7 +79,7 @@ export function Missions({
                 <h2 id="missions-heading">Missions and bags</h2>
                 <span className="pill">Team</span>
               </div>
-              <small>Draft reserves bags. Approval opens them to volunteers. In delivery starts with a claim. Completed means volunteers reported every handoff.</small>
+              <small>Draft holds bags. Open for volunteers allows claims. In delivery starts with a claim. Completed means all handoffs were reported. Cancelled returns unclaimed bags to stock.</small>
             </div>
             <div className="row wrap-actions">
               {Object.entries(statusCounts).map(([label, count]) => (
@@ -87,10 +94,15 @@ export function Missions({
             </div>
           </div>
 
+          <div className="scope-tabs" role="group" aria-label="Mission view">
+            {['Regional missions', 'Historical missions'].map((label, index) =>
+              <button key={label} className={historical === Boolean(index) ? '' : 'secondary'} aria-pressed={historical === Boolean(index)}
+                onClick={() => { setHistorical(Boolean(index)); setExpandedMissionId(null) }}>{label}</button>)}
+          </div>
           {awsMessage && <p className={'notice' + (awsMessageWarn ? ' warning' : '')} role="status">{awsMessage}</p>}
 
           {ordered.length === 0 ? (
-            <p className="notice">No missions recorded yet. Open a relief site under Sites to create one when free stock is available.</p>
+            <p className="notice">No missions in this view.</p>
           ) : (
             <div className="mission-progress-grid">
               {ordered.map(mission => {
@@ -105,10 +117,10 @@ export function Missions({
 
                 return (
                   <article key={mission.missionId} className={'mission-card ' + (cancelled ? 'cancelled' : draft ? 'draft' : 'approved')}>
-                    <div className="row">
+                    <div className="row wrap-actions">
                       <div>
-                        <h3>{mission.destination === 'park' ? 'Park (Legacy live record)' : mission.destination}</h3>
-                        <small>Deliver by · {deadline ? formatIstTimestamp(new Date(deadline)) : "Not specified"}</small>
+                        <h3>{mission.destination === 'park' ? 'Park · Historical' : mission.destination}</h3>
+                        <small>{!cancelled && deadline ? 'Deliver by ' + formatIstTimestamp(new Date(deadline)) : 'No deadline recorded'}</small>
                       </div>
                       <span className={'pill' + (cancelled ? ' neutral-pill' : draft ? ' warning' : '')}>
                         {phase(mission)}
@@ -120,7 +132,7 @@ export function Missions({
                     </p>)}
                     <p>
                       {cancelled
-                        ? 'Cancelled · Blankets returned to Free at collection point'
+                        ? (mission.missionCoverageQuantity ? mission.missionCoverageQuantity + ' blankets released' : 'No bags held') + (mission.cancelledAt ? ' · Cancelled ' + formatIstTimestamp(new Date(mission.cancelledAt)) : '')
                         : `${assignedBlankets} blankets assigned to mission · ${mission.requirement} request target`}
                     </p>
 
@@ -130,28 +142,22 @@ export function Missions({
                       </small>
                     )}
 
-                    <div className="row wrap-actions">
-                      <button
-                        type="button"
-                        className="secondary compact-btn"
-                        onClick={() => setExpandedMissionId(expanded ? null : mission.missionId)}
-                      >
-                        {mission.tasks.length} pickup{mission.tasks.length === 1 ? '' : 's'} · Inspect stock
-                      </button>
-                      {mission.siteId && (
-                        <button type="button" className="secondary compact-btn" onClick={() => onOpenSite?.(mission.siteId)}>
-                          Open site detail
-                        </button>
-                      )}
-                    </div>
-
-                    {expanded && (
+                    <button type="button" className="compact-btn" aria-expanded={expanded}
+                      onClick={() => setExpandedMissionId(expanded ? null : mission.missionId)}>
+                      {expanded ? 'Hide mission details' : 'View mission details'}
+                    </button>
+                    {expanded && <>
                       <div className="explain-box">
+                        {cancelled && <p>All unclaimed bags were released. No pickups remain on this mission.</p>}
                         {mission.tasks.map(task => (
                           <div className="parcel" key={task.taskId}>
                             <div className="custody-detail">
                               <b>Bag {bagCode(task.bundleId)} · {pointArea(task.pointId)} · {task.blankets} blankets</b>
-                              {task.owner && <small>Claimed by volunteer</small>}
+                              <small>To {mission.destination} · {task.owner ? 'Volunteer' : 'Unclaimed'}</small>
+                              {!draft && !cancelled && task.labelCode && (
+                                <small>Verification code · <b className="label-code">{task.labelCode}</b></small>
+                              )}
+                              <small>Last bag update · {lastUpdate(task)}</small>
                               {task.pickedUpAt && <small>Collected by volunteer · {formatIstTimestamp(new Date(task.pickedUpAt))}</small>}
                               {task.arrivedAt && <small>Arrival reported · {formatIstTimestamp(new Date(task.arrivedAt))}</small>}
                               {task.deliveredAt && <small>Handoff reported by volunteer · {formatIstTimestamp(new Date(task.deliveredAt))}</small>}
@@ -160,8 +166,6 @@ export function Missions({
                           </div>
                         ))}
                       </div>
-                    )}
-
                     <div className="row wrap-actions">
                       {draft && (
                         <button type="button" className="compact-btn" disabled={awsBusy} onClick={() => onApproveAwsMission?.(mission)}>
@@ -176,10 +180,9 @@ export function Missions({
                       {!draft && !cancelled && !canCancel && (
                         <small>Locked. Only uncollected claims can be released.</small>
                       )}
-                      <button type="button" className="secondary compact-btn" onClick={() => onInspectSupplies?.('all')}>
-                        View supplies
-                      </button>
+                      {mission.siteId && <button type="button" className="secondary compact-btn" onClick={() => onOpenSite?.(mission.siteId)}>Review site request</button>}
                     </div>
+                    </>}
                   </article>
                 )
               })}

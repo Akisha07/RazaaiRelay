@@ -554,3 +554,63 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible {o
   .volunteer-metrics>div+div {border-left:0;border-top:1px solid var(--line);padding-top:10px}
   input,select {font-size:16px}
 }
+
+/* Operational summaries and the two physical stops */
+.route > div { display:grid; gap:4px; justify-items:start }
+.route .source-link { display:block; padding:4px 0 }
+.pickup-card > .row, .recovery-form .row, .mission-card .parcel { flex-wrap:wrap }
+.pickup-card .destination-step { display:grid; gap:10px; padding:12px; background:#eef7f5; border-radius:10px }
+.tracker { padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:5px; font-size:12px; color:var(--muted); margin:4px 0 }
+.tracker li { padding:5px 4px; border-top:3px solid var(--line) }
+.tracker [aria-current] { border-color:var(--green); color:var(--green); background:#e2f4ef; font-weight:750 }
+.scope-tabs { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 18px }
+.scope-tabs button { font-size:13px; padding:9px 14px }
+.coverage-figures { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); flex:1 0 100%; gap:6px }
+.coverage-figures > span { display:grid; align-content:space-between; padding:6px 9px; background:white; border-radius:7px }
+.coverage-figures b { font-size:20px }
+.coverage-figures > span:last-child b { color:var(--amber) }
+.priority-reason { display:block; margin-top:5px }
+.site-rank-main {align-items:start}
+.site-rank-body, .site-rank-main > *, .work-columns > *, .mission-card, .coverage-clickable, .panel, .row > * {min-width:0}
+.site-rank-cta { align-self:center }
+.mission-card > button { justify-self:start }
+@media(max-width:760px){
+  .topbar .wrap.row:has(.primary-tabs) {display:grid; grid-template-columns:1fr auto; gap:8px}
+  .topbar .brand-group {display:contents}
+  .topbar .primary-tabs {grid-row:2;grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .topbar .topbar-actions {width:auto;max-width:100%;justify-content:flex-end}
+  .topbar .topbar-actions > .pill,.topbar .brand-sub {display:none}
+  .topbar .tab-btn {padding:6px 3px}
+  .account-dropdown {max-width:calc(100vw - 34px)}
+  .coverage-figures {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .site-rank-main .site-rank-cta {grid-column:1/-1}
+  .site-rank-cta button {width:100%}
+  .panel, .mission-card, .site-rank-card {overflow-wrap:anywhere}
+  .panel .row, .live-aws-strip, .mission-card .row {flex-wrap:wrap}
+  .panel button, .site-rank-card button {max-width:100%;white-space:normal}
+  .scope-tabs {display:grid;grid-template-columns:1fr 1fr}
+  .scope-tabs button {padding:8px;min-height:44px}
+  .tracker {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));font-size:11px;gap:2px}
+  .tracker li {padding:5px 0;text-align:center}
+}
+.review-pair,.age-chips {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
+.review-pair > div,.age-chips .age-chip {background:var(--surface-subtle);padding:12px;border-radius:10px}
+.review-pair h4,.field-entry h4 {margin:0 0 5px}
+.review-pair > div:last-child {background:#eaf6f3}
+.coverage-clickable {justify-items:stretch;justify-content:stretch}
+@media(max-width:480px) {
+  .tracker { grid-template-columns:repeat(4,1fr) 1.15fr; font-size:10px }
+  .site-rank-card .coverage-bar-caption {width:100%}
+  .panel input,.panel select {max-width:100%;min-width:0}
+}
+@media(max-width:760px){
+  .point-breakdown table {min-width:0}
+  .point-breakdown :is(table,tbody,tr,td) {display:block}
+  .point-breakdown thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .point-breakdown tr {padding:10px;border-bottom:1px solid var(--line)}
+  .point-breakdown td {padding:4px 6px;border:0}
+  .point-breakdown td small {display:block}
+  .point-breakdown td[data-label] {display:flex;align-items:center;justify-content:space-between}
+  .point-breakdown td[data-label]:before {content:attr(data-label)}
+  .point-breakdown .table-num-btn {min-width:44px;min-height:36px}
+}

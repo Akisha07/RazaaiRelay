@@ -6,7 +6,7 @@ import { fieldRequest } from './pickupClient'
 
 const labels = { band0to5: '0–5', band6to17: '6–17', band18to59: '18–59', band60plus: '60+', notRecorded: 'Not recorded' }
 
-export function ObservationForm({ token, siteId, onSaved, onCancel }) {
+export function ObservationForm({ token, onExpired, siteId, onSaved, onCancel }) {
   const [unknown, setUnknown] = useState(true)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -43,6 +43,7 @@ export function ObservationForm({ token, siteId, onSaved, onCancel }) {
       setMessage('Report saved. Awaiting coordinator verification.')
       await onSaved?.()
     } catch (err) {
+      if (err.status === 401 && onExpired) return onExpired(err.status)
       setMessage(err.message + ' Retry unchanged to avoid duplicates.')
     } finally { setBusy(false) }
   }
@@ -60,7 +61,8 @@ export function ObservationForm({ token, siteId, onSaved, onCancel }) {
         <option value="">Choose exposure</option>{EXPOSURE_OPTIONS.map(x => <option key={x}>{x}</option>)}
       </select></label>
     </div>
-    <label className="checkbox-inline"><input type="checkbox" checked={unknown} onChange={e => setUnknown(e.target.checked)} />Age breakdown · Not recorded (uncheck to add ages)</label>
+    <h4>Age breakdown</h4>
+    <label className="checkbox-inline"><input type="checkbox" checked={unknown} onChange={e => setUnknown(e.target.checked)} />Not recorded (uncheck to add ages)</label>
     {!unknown && <div className="age-input-grid">{Object.entries(labels).map(([k, label]) =>
       <label key={k}>{label}<input name={k} type="number" min="0" defaultValue="0" required /></label>)}</div>}
     {!unknown && <p aria-live="polite" className={subtotal === Number(total) ? 'notice' : 'notice warning'}>
@@ -78,7 +80,7 @@ export function ObservationForm({ token, siteId, onSaved, onCancel }) {
 
 const bags = tasks => tasks.map(t => bagCode(t.bundleId) + ' (' + t.blankets + ')').join(' + ')
 
-export function DriftPanel({ request, retained, history, data, requests, busy, save, freshness, openSite }) {
+export function DriftPanel({ request, retained, history, data, requests, busy, save, freshness, openSite, sites }) {
   const [latest, prior] = history
   const change = drift(request, latest)
   const [input, setInput] = useState(String(retained ? request.requestedQuantity : change?.target ?? request.requestedQuantity))
@@ -91,13 +93,52 @@ export function DriftPanel({ request, retained, history, data, requests, busy, s
   const plan = adjustment(request, data, target, requests)
   const uncertain = latest && (latest.beforeHandoff || latest.verification !== 'Verified' || freshness.bucket !== 'Fresh')
   const changed = target !== request.requestedQuantity || Boolean(deadline && deadline !== currentDeadline)
+  const lockedMissions = plan.active.filter(m => m.tasks.some(t => t.state !== 'AVAILABLE'))
+  const protectedTasks = lockedMissions.flatMap(m => m.tasks)
+  const reassignableTasks = plan.active.filter(m => m.tasks.every(t => t.state === 'AVAILABLE')).flatMap(m => m.tasks)
+  const taskLabel = t => bagCode(t.bundleId) + ' (' + t.blankets + ' · ' + ({ DELIVERED: 'handoff reported', PICKED_UP: 'collected', CLAIMED: 'claimed', AVAILABLE: 'co-locked in mission' })[t.state] + ')'
+  const nextStepSummary = plan.error
+    ? plan.error
+    : plan.ids?.length
+      ? 'Step 1: Approve revision to cancel ' + plan.ids.length + ' whole mission(s) and return ' + bags(plan.released) + ' to free stock. ' +
+        (plan.rebook?.total > 0
+          ? 'Step 2: Reserve ' + bags(plan.rebook.bundles) + ' under Plan a mission and approve the draft separately.'
+          : plan.options?.length > 0
+            ? 'Step 2: Open ' + (getReliefSite(plan.options[0].siteId, sites)?.name ?? plan.options[0].siteId) + ' to create and approve a replacement mission.'
+            : 'No partial single-bag reroute happens automatically.')
+      : changed
+        ? 'Approve request update (' + request.requestedQuantity + ' → ' + target + ' blankets). Existing active missions stay intact.'
+        : 'Current missions align with outstanding need; no reallocation required.'
   function approve() {
     save({ ...(deadline && deadline !== currentDeadline && { deliverBy: new Date(deadline + '+05:30').toISOString() }),
       action: 'revise', requestId: request.requestId, expectedRequestVersion: request.version,
       observationId: latest?.id ?? null, requestedQuantity: target, cancelMissionIds: plan.ids })
   }
   return <section className="card panel" aria-label="Plan-Drift Guard">
-    <h3>Plan-Drift Guard</h3>
+    <h3>4. Allocation review · Plan-Drift Guard</h3>
+    <div className="age-chips" aria-label="Explainable reallocation decision">
+      <div className="age-chip">
+        <small>Previous need</small>
+        <strong>{request.requestedQuantity} blankets</strong>
+        <small>{request.activeCoverageQuantity} planned · {request.deliveredQuantity} handed off</small>
+      </div>
+      <div className="age-chip">
+        <small>Updated verified need</small>
+        <strong>{latest ? latest.peopleLacking + ' reported' : 'No field report yet'}</strong>
+        <small>{latest ? latest.verification + ' · ' + freshness.label : 'Record observation to compare'}</small>
+      </div>
+      <div className="age-chip">
+        <small>Protected packages (locked)</small>
+        <strong>{protectedTasks.length ? protectedTasks.map(taskLabel).join(', ') : 'None in custody'}</strong>
+        <small>Claimed/collected stock is never silently redirected.</small>
+      </div>
+      <div className="age-chip">
+        <small>Reassignable packages</small>
+        <strong>{reassignableTasks.length ? bags(reassignableTasks) : 'None eligible'}</strong>
+        <small>Released only by whole-mission cancellation.</small>
+      </div>
+    </div>
+    <p className="notice"><strong>Proposed next action:</strong> {nextStepSummary}</p>
     {change && <div className="notice warning" role="alert">
       <b>Field need {prior ? prior.peopleLacking + ' → ' : ''}{latest.peopleLacking} · request {request.requestedQuantity}</b>
       <p>{Math.abs(change.difference)} {change.difference > 0 ? 'fewer' : 'more'} blankets reported than outstanding.
@@ -105,6 +146,7 @@ export function DriftPanel({ request, retained, history, data, requests, busy, s
     </div>}
     {retained && <p className="notice">{retained.text}</p>}
     {latest?.beforeHandoff ? <p className="notice">This count predates a reported handoff. Get a new count to reassess unmet need.</p> : uncertain && <p className="notice warning">Confirm this count before changing demand. The latest report is {latest.verification.toLowerCase()} and {freshness.bucket.toLowerCase()}.</p>}
+    <h4>Safe adjustment</h4>
     <p>Reserved at hubs <b>{plan.reserved}</b> (including {plan.claimed} claimed) · With volunteers <b>{plan.collected}</b> · Delivered {request.deliveredQuantity} · Free in this city {plan.free}</p>
     {plan.active.map(m => <p key={m.missionId}>{bags(m.tasks)} · {m.state.toLowerCase()} · {
       m.tasks.every(t => t.state === 'AVAILABLE') ? 'Eligible for whole-mission cancellation' :
@@ -119,6 +161,7 @@ export function DriftPanel({ request, retained, history, data, requests, busy, s
         <p role="alert" className="notice warning">{plan.error}</p>
         <button className="secondary" onClick={() => { setInput(String(request.requestedQuantity)); setKeeping(Boolean(change)) }}>Keep current request</button>
       </> : <>
+        <h4>Approval</h4>
         <b>Request {request.requestedQuantity} → {target} · Active coverage {request.activeCoverageQuantity} → {plan.after}</b>
         {plan.ids.length > 0 && <p>Approval cancels {plan.ids.length} whole mission(s) and frees {bags(plan.released)} in the same transaction. Other coordinators can reserve these bags once free.</p>}
         {changed && <>
@@ -137,11 +180,11 @@ export function DriftPanel({ request, retained, history, data, requests, busy, s
           <button disabled={busy}>Save decision</button>
         </form>}
         <small>Coordinator approval required. Replacement reservations and approvals are separate steps.</small>
-        {plan.rebook.total > 0 && <p>First reserve {bags(plan.rebook.bundles)} here in section 5 and approve the draft.</p>}
+        {plan.rebook.total > 0 && <p>First reserve {bags(plan.rebook.bundles)} under Plan a mission and approve the draft.</p>}
         {target - request.deliveredQuantity - plan.after > plan.rebook.total && <p>No fitting bags for the remaining {target - request.deliveredQuantity - plan.after - plan.rebook.total}.</p>}
         {plan.options.length > 0 && <b>Other site options · alternatives using remaining bags</b>}
         {plan.options.map(o => <div key={o.siteId} className="row wrap-actions">
-          <span>{bags(o.bundles)} → {getReliefSite(o.siteId).name} · {o.total} blankets</span>
+          <span>{bags(o.bundles)} → {getReliefSite(o.siteId, sites)?.name ?? o.siteId} · {o.total} blankets</span>
           <button className="secondary compact-btn" disabled={busy || changed || plan.rebook.total > 0} onClick={() => openSite(o.siteId)}>Review site</button>
         </div>)}
       </>}

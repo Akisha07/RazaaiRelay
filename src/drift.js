@@ -2,7 +2,10 @@ import { regionalTasks } from '../backend/places.mjs'
 import { eligibleBundles, planSupplyCombinations } from './operations.js'
 
 // Fixed pilot labels are identifiers, never pickup credentials.
-export const bagCode = id => ({ 'bundle-001': 'M6K', 'bundle-002': 'M4P', 'bundle-003': 'C8T' })[id] ?? regionalTasks.find(t => t.bundleId === id)?.code ?? 'Unlabelled'
+const STATIC_BAG_CODES = { 'bundle-001': 'M6K', 'bundle-002': 'M4P', 'bundle-003': 'C8T' }
+export const bagCode = id => STATIC_BAG_CODES[id]
+  ?? regionalTasks.find(t => t.bundleId === id)?.code
+  ?? (/-bag-([A-Z0-9]{2,8})$/i.exec(String(id || ''))?.[1]?.toUpperCase() || 'Unlabelled')
 const sum = rows => rows.reduce((n, row) => n + row.blankets, 0)
 const best = (bags, limit) => {
   const { exact, partial } = planSupplyCombinations(bags, limit)

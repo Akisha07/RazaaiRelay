@@ -58,6 +58,10 @@ export function scannedLabel() {
   return /^#bag=([A-F0-9]{8})$/.exec(window.location.hash)?.[1] ?? ''
 }
 
+export function scannedBundle() {
+  return /^#bundle=([a-zA-Z0-9_-]{1,64})$/.exec(window.location.hash)?.[1] ?? ''
+}
+
 export async function signIn() {
   if (!redirectConfig.valid || !redirect) {
     throw new Error('OAuth redirect is not configured for this origin.')
@@ -65,7 +69,7 @@ export async function signIn() {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  sessionStorage.setItem(key, JSON.stringify({ state, verifier, bag: scannedLabel() }))
+  sessionStorage.setItem(key, JSON.stringify({ state, verifier, bag: scannedLabel(), bundle: scannedBundle() }))
   const params = new URLSearchParams({
     response_type: 'code', scope: 'openid', client_id: client, redirect_uri: redirect,
     state, code_challenge: base64url(new Uint8Array(digest)), code_challenge_method: 'S256',
@@ -141,7 +145,8 @@ async function exchange() {
   const body = await response.json()
   if (!response.ok || !body.access_token) throw new Error('Sign-in expired. Please sign in again.')
   // Restore only a validated public hint after PKCE and state checks.
-  if (/^[A-F0-9]{8}$/.test(saved.bag)) window.history.replaceState(null, '', redirectConfig.pathname + '#bag=' + saved.bag)
+  if (/^[a-zA-Z0-9_-]{1,64}$/.test(saved.bundle || '')) window.history.replaceState(null, '', redirectConfig.pathname + '#bundle=' + saved.bundle)
+  else if (/^[A-F0-9]{8}$/.test(saved.bag)) window.history.replaceState(null, '', redirectConfig.pathname + '#bag=' + saved.bag)
   return body.access_token
 }
 

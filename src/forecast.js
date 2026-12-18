@@ -192,15 +192,15 @@ export function forecastTiming({
 
 // One city forecast is shared by every site in that city. Returns null for an
 // unknown place rather than falling back to some other city's numbers.
-export function forecastForPlace(placeId, forecasts) {
-  const forecastId = forecastIdFor(placeId)
+export function forecastForPlace(placeId, forecasts, extraPlaces) {
+  const forecastId = forecastIdFor(placeId, extraPlaces)
   if (!forecastId || !Array.isArray(forecasts)) return null
   return forecasts.find(entry => entry?.id === placeId) ??
     forecasts.find(entry => entry?.id === forecastId) ?? null
 }
 
 export function overnightMinimumForPlace(placeId, forecasts, options) {
-  const forecast = forecastForPlace(placeId, forecasts)
+  const forecast = forecastForPlace(placeId, forecasts, options?.extraPlaces)
   if (!forecast) return null
   return overnightMinimum(forecast.hourlySeries, options)
 }

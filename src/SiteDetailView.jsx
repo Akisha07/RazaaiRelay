@@ -1,6 +1,7 @@
 import { DriftPanel, ObservationForm } from './FieldPanel'
 import { bagCode } from './drift'
-import { useState } from 'react'
+import { rememberSelection } from './draftRecovery'
+import { useEffect, useState } from 'react'
 import { Icon } from './Art'
 import { SiteMap } from './SiteMap'
 import { getCollectionPoint, getReliefSite, mapsUrl, straightLineKm } from './geography'
@@ -52,7 +53,7 @@ function buildEmptyObsForm(latestObs) {
 
 export function SiteDetailView({
   mode = 'demo',
-  token, fieldStatus, onField, openSite,
+  token, onExpired, fieldStatus, onField, openSite,
   siteId,
   demoState,
   onChangeDemoState,
@@ -74,8 +75,9 @@ export function SiteDetailView({
   onApproveAwsMission,
   onCancelAwsMission,
 }) {
-  const site = getReliefSite(siteId)
   const isAwsMode = mode === 'aws'
+  const extraSites = isAwsMode ? (liveAwsData?.places?.sites ?? []) : []
+  const site = getReliefSite(siteId, extraSites)
 
   const [showObsForm, setShowObsForm] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
@@ -97,6 +99,9 @@ export function SiteDetailView({
 
   // Mission planning state (POST /missions)
   const [selectedTaskIds, setSelectedTaskIds] = useState([])
+  useEffect(() => {
+    if (token) rememberSelection(token, siteId, selectedTaskIds)
+  }, [token, siteId, selectedTaskIds])
   const [awsMissionFeedback, setAwsMissionFeedback] = useState(null)
 
   const [selectedPointDetailId, setSelectedPointDetailId] = useState(null)
@@ -118,8 +123,8 @@ export function SiteDetailView({
     && latestObs.peopleLacking !== activeRequestCount,
   )
 
-  const forecast = forecastForPlace(site.id, forecasts)
-  const overnight = forecast ? overnightMinimumForPlace(site.id, forecasts, { on: now }) : null
+  const forecast = forecastForPlace(site.id, forecasts, extraSites)
+  const overnight = forecast ? overnightMinimumForPlace(site.id, forecasts, { on: now, extraPlaces: extraSites }) : null
 
   // Supplies & Missions data switch strictly between vs Demo mode
   const freeAwsBundles = eligibleBundles(liveAwsData?.options ?? [], site.cityId)
@@ -147,7 +152,7 @@ export function SiteDetailView({
   const demoRemaining = demoRequest && demoRequest.status !== 'Closed' ? Math.max(0, demoRequest.needed - demoCovered) : 0
   const demoPlanPreview = exactMatchOptionsForSite(demoRemaining, demoState.stockLots, site.id)
 
-  const awsDraftCheck = validateRequestDraft(site.id, awsQtyInput)
+  const awsDraftCheck = validateRequestDraft(site.id, awsQtyInput, extraSites)
   const activeClientReqId = awsOpId.quantity === awsQtyInput.trim() ? awsOpId.clientRequestId : null
   const awsPlanCombos = awsRequest && awsRequest.uncoveredQuantity > 0
     ? planSupplyCombinations(freeAwsBundles, awsRequest.uncoveredQuantity)
@@ -299,8 +304,8 @@ export function SiteDetailView({
   async function submitAwsMission() {
     if (!awsSelectionCheck.valid || awsBusy || !onCreateAwsMission) return
     const res = await onCreateAwsMission({ request: awsRequest, selectedTaskIds })
-    setSelectedTaskIds([])
     if (res) {
+      setSelectedTaskIds([])
       setAwsMissionFeedback({ tone: res.ok ? 'ok' : 'warn', text: res.message })
     }
   }
@@ -429,9 +434,9 @@ export function SiteDetailView({
 
         {latestObs && (
           <div className="age-bands-box">
-            <strong>Age bands breakdown</strong>
+            <strong>Age breakdown · included in the reported count</strong>
             {latestObs.ageBands.unknown ? (
-              <p>Age breakdown marked <b>unknown</b> by reporter.</p>
+              <p>Ages were not recorded.</p>
             ) : (
               <div className="age-chips">
                 <span className="age-chip">0–5 yrs: <b>{latestObs.ageBands.band0to5}</b></span>
@@ -445,7 +450,7 @@ export function SiteDetailView({
           </div>
         )}
 
-        {showObsForm && isAwsMode && <ObservationForm token={token} siteId={siteId}
+        {showObsForm && isAwsMode && <ObservationForm onExpired={onExpired} token={token} siteId={siteId}
           onSaved={async () => { setShowObsForm(false); await onRefreshAwsSite() }}
           onCancel={() => setShowObsForm(false)} />}
         {showObsForm && !isAwsMode && (
@@ -529,12 +534,6 @@ export function SiteDetailView({
         )}
       </section>
 
-      {isAwsMode && fieldStatus === 'ready' && awsRequestsStatus === 'ready' && awsRequest && (
-        <DriftPanel key={[awsRequest.version, latestObs?.id, latestObs?.verification, freshness?.bucket].join(':')}
-          request={awsRequest} retained={retained} history={history} data={liveAwsData} requests={liveAwsRequests}
-          busy={awsBusy} save={body => onField({ siteId, ...body })} freshness={freshness} openSite={openSite} />
-      )}
-
       {/* SECTION 2: CONDITIONS */}
       <section className="card panel" aria-labelledby="section-conditions">
         <div className="row section-title">
@@ -576,7 +575,8 @@ export function SiteDetailView({
               </div>
             </div>
             <p className="weather-decision-rule">
-              <b>What this changes / does not change:</b> Weather suggests a deliver-by time and breaks ranking ties, and never changes blanket counts.
+              <b>Planning impact</b> · {latestObs?.exposure === 'Outdoors' && 'People are outdoors. Review shelter options and delivery timing before the overnight low. '}
+              A colder forecast breaks priority ties. Blanket counts come from field reports and coordinator decisions.
             </p>
           </>
         ) : (
@@ -762,12 +762,18 @@ export function SiteDetailView({
         )}
       </section>
 
+      {isAwsMode && fieldStatus === 'ready' && awsRequestsStatus === 'ready' && awsRequest && (
+        <DriftPanel key={[awsRequest.version, latestObs?.id, latestObs?.verification, freshness?.bucket].join(':')}
+          request={awsRequest} retained={retained} history={history} data={liveAwsData} requests={liveAwsRequests}
+          busy={awsBusy} save={body => onField({ siteId, ...body })} freshness={freshness} openSite={openSite} sites={extraSites} />
+      )}
+
       {/* SECTION 4: SUPPLIES THAT COULD COVER THIS */}
       <section className="card panel" aria-labelledby="section-supplies">
         <div className="row section-title">
           <div>
             <div className="row wrap-actions">
-              <h3 id="section-supplies">4. Supplies that could cover this</h3>
+              <h3 id="section-supplies">{isAwsMode ? '5' : '4'}. Available supplies</h3>
               <span className={isAwsMode ? 'pill' : 'pill neutral-pill'}>
                 {isAwsMode ? 'Nearby bags' : 'Local Demo Stock'}
               </span>
@@ -860,7 +866,7 @@ export function SiteDetailView({
         <div className="row section-title">
           <div>
             <div className="row wrap-actions">
-              <h3 id="section-plan">5. Plan a mission</h3>
+              <h3 id="section-plan">{isAwsMode ? '6' : '5'}. Plan a mission</h3>
               <span className={isAwsMode ? 'pill' : 'pill neutral-pill'}>
                 {isAwsMode ? 'Assign bags' : 'Demo Preview'}
               </span>
@@ -1032,7 +1038,7 @@ export function SiteDetailView({
 
       {/* SECTION 6: ACTIVITY TIMELINE */}
       <section className="card panel" aria-labelledby="section-timeline">
-        <h3 id="section-timeline">6. Activity timeline</h3>
+        <h3 id="section-timeline">{isAwsMode ? '7' : '6'}. Activity timeline</h3>
         <ol className="timeline-list">
           {isAwsMode && awsRequest && (
             <li>

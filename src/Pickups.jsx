@@ -1,4 +1,4 @@
-import { RELIEF_SITES, getReliefSite, mapsUrl, straightLineKm } from './geography'
+import { CITY_WEATHER_LOCATIONS, RELIEF_SITES, getReliefSite, mapsUrl, straightLineKm } from './geography'
 import { getFreshness } from './reliefDomain'
 import { overnightMinimumForPlace } from './forecast'
 import { fetchWeather } from './weather'
@@ -7,24 +7,47 @@ import { ObservationForm } from './FieldPanel'
 import { bagCode } from './drift'
 import { useState, useEffect } from 'react'
 import { Icon } from './Art'
-import { pickupRequest, scannedLabel } from './pickupClient'
-import { volunteerTasks } from './operations'
+import { pickupRequest, scannedLabel, scannedBundle } from './pickupClient'
+import { volunteerTasks, custodyStage, missingCustody } from './operations'
 import { useOperations } from './useOperations'
+
+function custodyStatusLabel(task) {
+  if (!task) return 'Unknown'
+  if (!task.mine && ['CLAIMED', 'PICKED_UP', 'DELIVERED'].includes(task.state)) return 'Held by another volunteer'
+  if (task.state === 'DELIVERED') return 'Handoff reported'
+  if (task.state === 'PICKED_UP') return task.arrivedAt ? 'Arrived at destination' : 'Collected by you'
+  if (task.state === 'CLAIMED') return 'Claimed by you'
+  if (task.missionState === 'APPROVED') return 'Available to claim'
+  if (task.missionState === 'DRAFT') return 'Awaiting coordinator approval'
+  return 'Unassigned at collection point'
+}
+
+function Tracker({ task }) {
+  const stage = custodyStage(task)
+  return <ol className="tracker" aria-label="Bag progress">
+    {['Available', 'Claimed', 'Collected', 'Arrived', 'Handoff reported'].map(step =>
+      <li key={step} aria-current={stage === step ? 'step' : undefined}>{step}</li>)}
+  </ol>
+}
 
 function DestinationStep({ task, disabled, onReport, scanned }) {
   const [code, setCode] = useState(scanned === task.labelCode ? scanned : '')
   const [reviewing, setReviewing] = useState(false)
-  if (!task.assignmentId || !task.claimId || !task.pickedUpAt || !task.labelCode || !task.destination) {
-    return <p>Collection protected. Ask the coordinator to review missing assignment or label details.</p>
-  }
+  const missing = missingCustody(task)
+  if (missing.length) return <p className="notice warning">Missing {missing.join(', ')}. Keep the bag and ask your coordinator to check its record before handoff.</p>
   const match = task.labelCode === code
   return <div className="destination-step">
     <small>Collected · {formatIstTimestamp(new Date(task.pickedUpAt))}</small>
-    <label>Enter printed label code
+    <strong>{task.arrivedAt ? 'Next · Report handoff' : 'Next · Match the bag at the destination'}</strong>
+    <small>The eight-character verification code binds this physical bag to its active mission and destination. Enter the current mission&apos;s code to {task.arrivedAt ? 'confirm handoff.' : 'record arrival or report handoff.'}</small>
+    {task.previousDestination && task.previousDestination !== task.destination && (
+      <small className="notice warning">Reassigned from {task.previousDestination}: the previous printed code is retired. Obtain the updated 8-character code from your coordinator (Missions) or replacement label.</small>
+    )}
+    <label>Enter active label verification code
       <input autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="8 characters"
         value={code} onChange={e => { setCode(e.target.value.trim().toUpperCase()); setReviewing(false) }} />
     </label>
-    {!match && code.length >= 8 && <p role="alert">Wrong label for this mission. Check the destination and bag.</p>}
+    {!match && code.length >= 8 && <p role="alert">Code does not match this active mission. If the bag was reassigned, enter the updated 8-character code from your coordinator or replacement label.</p>}
     {task.arrivedAt && <p>Arrival reported · {formatIstTimestamp(new Date(task.arrivedAt))}. Bag remains with you.</p>}
     {match && <>
       <b>Label matched · {task.destination} · {task.blankets} blankets</b>
@@ -54,22 +77,26 @@ export function Pickups({ session }) {
   const [weather, setWeather] = useState([])
   useEffect(() => {
     const controller = new AbortController()
-    fetchWeather({ locations: RELIEF_SITES, forecastDays: 2, signal: controller.signal })
+    fetchWeather({ locations: [...RELIEF_SITES, ...CITY_WEATHER_LOCATIONS], forecastDays: 2, signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setWeather(data.locations) })
       .catch(() => {})
     return () => controller.abort()
   }, [])
   const [scanned, setScanned] = useState(scannedLabel)
+  const [scannedId, setScannedId] = useState(scannedBundle)
   useEffect(() => {
     const update = () => {
       const code = scannedLabel()
+      const bundle = scannedBundle()
       setScanned(code)
-      if (code) setTab('Tasks')
+      setScannedId(bundle)
+      if (code || bundle) setTab('Tasks')
     }
     window.addEventListener('hashchange', update)
     return () => window.removeEventListener('hashchange', update)
   }, [])
   const scannedTask = scanned && [...mine, ...available, ...history].find(t => t.labelCode === scanned)
+  const bundleTask = scannedId && data.pickups.find(t => t.bundleId === scannedId)
   const [reporting, setReporting] = useState(null)
   const [reason, setReason] = useState('UNAVAILABLE')
 
@@ -89,10 +116,11 @@ export function Pickups({ session }) {
   }
 
   function pickup(task) {
+    const extraSites = data.places?.sites ?? []
     const point = data.collectionPoints.find(item => item.id === task.pointId)
-    const site = getReliefSite(task.siteId)
+    const site = getReliefSite(task.siteId, extraSites)
     const distance = straightLineKm(site, point)
-    const low = site && overnightMinimumForPlace(site.id, weather, { on: now })
+    const low = site && overnightMinimumForPlace(site.id, weather, { on: now, extraPlaces: extraSites })
     const report = task.latest
     const isCollected = task.state === 'PICKED_UP'
     const cardClass = 'pickup-card' + (task.mine ? (isCollected ? ' collected' : ' mine') : '')
@@ -113,21 +141,28 @@ export function Pickups({ session }) {
           )}
         </div>
 
+        <Tracker task={task} />
         <div className="route">
           <div>
             <small>Collect from</small>
-            {mapsUrl(point) && <a className="source-link" href={mapsUrl(point)} target="_blank" rel="noreferrer">Pickup · Google Maps</a>}
             <b>{point?.name ?? 'Confirm with coordinator'}</b>
+            {mapsUrl(point) && <a className="source-link" href={mapsUrl(point)} target="_blank" rel="noreferrer">Pickup · Google Maps</a>}
           </div>
           <div>
             <small>Deliver to</small>
-            <b>{site ? site.displayName + ', ' + site.city : task.destination || 'Destination site pending'}</b>
+            <b>{site ? site.displayName + ', ' + site.city : task.destination === 'park' ? 'Park' : task.destination || 'Destination site pending'}</b>
             {mapsUrl(site) && <a className="source-link" href={mapsUrl(site)} target="_blank" rel="noreferrer">Destination · Google Maps</a>}
           </div>
         </div>
 
+        {(!mapsUrl(point) || !mapsUrl(site)) && <small>Map coordinates missing for {[
+          !mapsUrl(point) && 'collection', !mapsUrl(site) && 'destination',
+        ].filter(Boolean).join(' and ')}. Confirm directions with your coordinator.</small>}
+        {!task.mine && (!task.assignmentId || !task.destination) && <p className="notice warning">
+          Missing {!task.assignmentId ? 'current assignment' : 'destination'}. Ask your coordinator before claiming.
+        </p>}
         {distance !== null && <small>About {distance.toFixed(1)} km straight-line between stops</small>}
-        <b>Deliver by {task.deliverBy ? formatIstTimestamp(new Date(task.deliverBy)) : 'Not specified'}</b>
+        <b>{task.deliverBy ? 'Deliver by ' + formatIstTimestamp(new Date(task.deliverBy)) : 'No deadline recorded'}</b>
         <small>{low ? 'Tonight · ' + site.area + ' low ' + low.minimum.toFixed(1) + ' °C · Open-Meteo model estimate, not a street measurement' : 'Overnight forecast unavailable'}</small>
         <small>{report ? (report.demo ? 'DEMO · ' : '') + report.peopleLacking + ' need blankets · ' + report.exposure +
           ' · ' + (report.verified ? 'Reviewed' : 'Unverified') + ' · ' + getFreshness(report.reportedAt, now).label : 'No linked field report'}</small>
@@ -142,7 +177,7 @@ export function Pickups({ session }) {
             type="button"
             disabled={busy || stale}
             onClick={() => refresh(() => pickupRequest(session.token, task),
-              'Pickup claimed. Review collection instructions under My Pickups.')}
+              'Pickup claimed. Review collection instructions under My Pickups.', 'claim')}
           >
             Claim pickup
           </button>
@@ -150,7 +185,7 @@ export function Pickups({ session }) {
 
         {task.mine && task.state === 'CLAIMED' && (!task.claimId || !task.assignmentId) && (
           <p className="pickup-guidance notice warning">
-            Protected legacy claim · Contact your coordinator before proceeding.
+            Missing {[!task.assignmentId && 'current assignment', !task.claimId && 'claim record'].filter(Boolean).join(' and ')}. Contact your coordinator before collecting.
           </p>
         )}
 
@@ -224,9 +259,10 @@ export function Pickups({ session }) {
           className={tab === name ? '' : 'secondary'} onClick={() => setTab(name)}>{name}</button>)}
       </nav>
       <div hidden={tab !== 'Report'}>
-        <ObservationForm token={session.token} onSaved={() => refresh()} />
+        <ObservationForm onExpired={session.onExpired} token={session.token} onSaved={() => refresh()} />
       </div>
-      {tab === 'Profile' && <section className="card panel"><h2>Volunteer</h2>
+      {tab === 'Profile' && <section className="card panel"><h2>My profile</h2>
+        <p>Team role · <b>{session.role}</b></p>
         <p>{mine.length} active bags · {history.length} reported handoffs</p>
         <p>You can report site needs and manage your own pickups. Coordinators review reports and approve changes.</p>
       </section>}
@@ -241,31 +277,79 @@ export function Pickups({ session }) {
         </button>
       </div>
 
+      {scannedId && (
+        <section className="panel pickup-card" aria-label="Scanned physical package">
+          {bundleTask ? (() => {
+            const scannedPoint = data.collectionPoints.find(item => item.id === bundleTask.pointId) || (bundleTask.pointName ? {
+              id: bundleTask.pointId,
+              name: bundleTask.pointName,
+              latitude: bundleTask.latitude,
+              longitude: bundleTask.longitude,
+            } : null)
+            const scannedSite = getReliefSite(bundleTask.siteId, data.places?.sites) || (bundleTask.siteLatitude != null ? {
+              id: bundleTask.siteId,
+              areaName: bundleTask.destination,
+              latitude: bundleTask.siteLatitude,
+              longitude: bundleTask.siteLongitude,
+            } : null)
+            const pickupLink = mapsUrl(scannedPoint)
+            const siteLink = bundleTask.destination && mapsUrl(scannedSite)
+            const showReassigned = Boolean(bundleTask.previousDestination && bundleTask.previousDestination !== bundleTask.destination)
+            const actionable = Boolean(bundleTask.labelCode && (bundleTask.mine || (bundleTask.state === 'AVAILABLE' && bundleTask.missionState === 'APPROVED')))
+            return (
+              <>
+                <div className="row">
+                  <div>
+                    <small>Physical package QR · live AWS record</small>
+                    <h2>Bag {bagCode(bundleTask.bundleId)} · {bundleTask.blankets} blankets</h2>
+                  </div>
+                  <span className="pill cobalt">{custodyStatusLabel(bundleTask)}</span>
+                </div>
+                <p>Collection point: <strong>{scannedPoint?.name || bundleTask.pointId}</strong>{pickupLink ? <> · <a className="source-link" href={pickupLink} target="_blank" rel="noreferrer">Pickup directions</a></> : null}</p>
+                {showReassigned && (
+                  <p className="notice">Previous destination (cancelled mission): <strong>{bundleTask.previousDestination}</strong></p>
+                )}
+                {showReassigned && bundleTask.destination && (
+                  <p className="notice warning">Reassigned bag: the previous mission&apos;s 8-character verification code is retired. Obtain the updated code from your coordinator or replacement label before arrival/handoff.</p>
+                )}
+                {bundleTask.destination ? (
+                  <p>Current authorised destination: <strong>{bundleTask.destination}</strong>{siteLink ? <> · <a className="source-link" href={siteLink} target="_blank" rel="noreferrer">Delivery directions</a></> : null}</p>
+                ) : !bundleTask.mine && ['CLAIMED', 'PICKED_UP', 'DELIVERED'].includes(bundleTask.state) ? (
+                  <p className="notice warning">Held by another volunteer. Only the assigned volunteer can act on or view active delivery details.</p>
+                ) : (
+                  <p className="notice">{bundleTask.missionState === 'DRAFT' ? 'Assigned to a draft mission — awaiting coordinator approval.' : 'Currently unassigned at collection point — awaiting a replacement mission.'}</p>
+                )}
+                {bundleTask.recoveryReason === 'UNAVAILABLE' && (
+                  <p className="notice">Released for reassignment — ready to claim.</p>
+                )}
+                <div className="row wrap-actions">
+                  {actionable && (
+                    <a className="secondary" href={'#bag=' + bundleTask.labelCode} onClick={() => bundleTask.state === 'DELIVERED' && setTab('History')}>
+                      Open bag actions
+                    </a>
+                  )}
+                  <button type="button" className="secondary" onClick={() => { window.history.replaceState(null, '', window.location.pathname + window.location.search); setScannedId('') }}>
+                    Dismiss QR view
+                  </button>
+                </div>
+              </>
+            )
+          })() : (
+            <div className="row">
+              <p className="notice warning">This physical package QR is unavailable or has no active record in this workspace.</p>
+              <button type="button" className="secondary" onClick={() => { window.history.replaceState(null, '', window.location.pathname + window.location.search); setScannedId('') }}>
+                Dismiss
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
       {scanned && <p className="notice">{scannedTask
         ? <a href={'#bag=' + scanned} onClick={() => scannedTask.state === 'DELIVERED' && setTab('History')}>Open bag {bagCode(scannedTask.bundleId)} · {scannedTask.destination}</a>
         : 'This label is outdated or unavailable to your account. Check with your coordinator.'}</p>}
 
-      <div className="card volunteer-metrics">
-        <div>
-          <span className="tile tone1"><Icon name="truck" size={20} /></span>
-          <b>{available.length}</b>
-          <small>Available pickups waiting</small>
-        </div>
-        <div>
-          <span className="tile tone3"><Icon name="clock" size={20} /></span>
-          <b>{claimedActive}</b>
-          <small>My active claims (awaiting collection)</small>
-        </div>
-        <div>
-          <span className="tile tone0"><Icon name="check" size={20} /></span>
-          <b>{collectedCount}</b>
-          <small>Currently with you</small>
-        </div>
-      </div>
-
-      <p className="notice">
-        Confirm collection when you have the bag. Report handoff separately at the destination.
-      </p>
+      <p className="notice task-summary">{available.length} available · {claimedActive} claimed · {collectedCount} with you</p>
 
       {message && <p role="status" className={'notice' + (stale ? ' warning' : '')}>{message}</p>}
 
@@ -304,6 +388,7 @@ export function Pickups({ session }) {
         {!history.length && <p>No handoffs reported yet.</p>}
         {history.map(t => <article key={t.taskId} id={'bag=' + t.labelCode} className="pickup-card">
           <b>Bag {bagCode(t.bundleId)} · {t.blankets} blankets · {t.destination}</b>
+          <Tracker task={t} />
           <small>Collected · {formatIstTimestamp(new Date(t.pickedUpAt))}</small>
           {t.arrivedAt && <small>Arrival reported · {formatIstTimestamp(new Date(t.arrivedAt))}</small>}
           <strong>Volunteer-reported handoff</strong>

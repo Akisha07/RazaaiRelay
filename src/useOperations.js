@@ -10,7 +10,7 @@ export function useOperations({ role, token, data: initial, onExpired }) {
 
   // Re-read after every mutation, including conflicts and uncertain outcomes.
   // Never retry a write automatically or reuse a reviewed package selection.
-  async function refresh(write, success) {
+  async function refresh(write, success, action) {
     if (busy) return
     setBusy(true)
     let notice = ''
@@ -23,6 +23,7 @@ export function useOperations({ role, token, data: initial, onExpired }) {
           if ([401, 403].includes(error.status)) throw error
           notice = error.status === 409
             ? coordinator ? 'Supplies or mission status changed. Review the latest inventory and progress.'
+              : action === 'claim' ? 'Claim unavailable. Another volunteer may have claimed this bag or the assignment changed. Check available pickups.'
               : 'This pickup changed. Review the refreshed list before taking another action.'
             : 'We couldn’t confirm the change. Check the list before trying again.'
         }
@@ -33,7 +34,7 @@ export function useOperations({ role, token, data: initial, onExpired }) {
       setMessage(notice)
       return latest
     } catch (error) {
-      if ([401, 403].includes(error.status)) return onExpired()
+      if ([401, 403].includes(error.status)) return onExpired(error.status)
       setStale(true)
       setMessage((notice ? notice + ' ' : '') + 'The list may be outdated. Refresh before continuing.')
     } finally {

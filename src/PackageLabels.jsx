@@ -10,7 +10,7 @@ export function PackageLabels({ missions, inventory, close }) {
   return <section className="card panel package-page">
     <div className="label-controls">
       <h2>Package labels</h2>
-      <p>Print after approval. Replace the label whenever a bag changes missions. A scan opens the volunteer view and never submits a report.</p>
+      <p>Print the permanent bag QR once. If a mission is cancelled and reassigned, scanning this QR fetches the updated destination from AWS, and a replacement 8-character verification code is issued on Missions &amp; Package labels.</p>
       {['localhost', '127.0.0.1'].includes(base.hostname) && <p className="notice warning">Local QR links work only on this computer. Use the printed code in the volunteer view.</p>}
       <div className="row wrap-actions">
         <button className="secondary" onClick={close}>Back to missions</button>
@@ -19,16 +19,16 @@ export function PackageLabels({ missions, inventory, close }) {
       {!labels.length && <p>No approved, undelivered packages with labels. Refresh missions after approval.</p>}
     </div>
     {labels.map(({ task, destination }) => {
-      const url = base.href + '#bag=' + task.labelCode
+      const url = base.href + '#bundle=' + encodeURIComponent(task.bundleId)
       return <article className="bag-label" key={task.taskId}>
         <div>
           <strong>FICTIONAL DEMO · RazaaiRelay</strong>
           <h2>Bag {bagCode(task.bundleId)} · {task.blankets} blankets</h2>
           <p>From <b>{inventory.find(p => p.id === task.pointId)?.name}</b></p>
-          <p>To <b>{destination}</b></p>
-          <p>Label code <b className="label-code">{task.labelCode}</b></p>
+          <p>Current destination <b>{destination}</b></p>
+          <p>Verification code (changes if reassigned) <b className="label-code">{task.labelCode}</b></p>
         </div>
-        <a href={url} target="_blank" rel="noreferrer" aria-label={'Open volunteer view for bag ' + bagCode(task.bundleId)}>
+        <a href={url} target="_blank" rel="noreferrer" aria-label={'Open physical package view for bag ' + bagCode(task.bundleId)}>
           <QRCodeSVG value={url} size={138} level="M" marginSize={4} />
         </a>
       </article>

@@ -116,26 +116,66 @@ export function getCity(id) {
   return place && place.kind === 'city' ? place : null
 }
 
-export function getReliefSite(id) {
+export function getReliefSite(id, extraSites) {
   const place = PLACE_BY_ID.get(id)
-  return place && place.kind === 'relief-site' ? place : null
+  if (place && place.kind === 'relief-site') return place
+  const custom = Array.isArray(extraSites) ? extraSites.find(site => site?.id === id) : null
+  if (!custom) return null
+  if (custom.kind === 'relief-site' && custom.coordinateSource) return custom
+  return withCity(
+    [custom.id, custom.areaName || custom.name, custom.cityId, Number(custom.latitude), Number(custom.longitude), custom.name],
+    'relief-site',
+    COORDINATE_SOURCE.site,
+  )
 }
 
-export function getCollectionPoint(id) {
+export function getCollectionPoint(id, extraPoints) {
   const place = PLACE_BY_ID.get(id)
-  return place && place.kind === 'collection-point' ? place : null
+  if (place && place.kind === 'collection-point') return place
+  const custom = Array.isArray(extraPoints) ? extraPoints.find(point => point?.id === id) : null
+  if (!custom) return null
+  if (custom.kind === 'collection-point' && custom.coordinateSource) return custom
+  return withCity(
+    [custom.id, custom.area || custom.areaName || custom.name, custom.cityId, Number(custom.latitude), Number(custom.longitude), custom.name],
+    'collection-point',
+    COORDINATE_SOURCE.hub,
+  )
 }
 
-export function placesInCity(cityId) {
-  return PLACES.filter((place) => place.cityId === cityId)
+export function mergeConfiguredPlaces(configured) {
+  const rawSites = Array.isArray(configured?.sites) ? configured.sites : []
+  const rawPoints = Array.isArray(configured?.points) ? configured.points : []
+  const seenSites = new Set(RELIEF_SITES.map(s => s.id))
+  const seenPoints = new Set(COLLECTION_POINTS.map(p => p.id))
+  const extraSites = rawSites
+    .filter(s => s?.id && !seenSites.has(s.id) && CITIES.some(c => c.id === s.cityId))
+    .map(s => getReliefSite(s.id, [s]))
+    .filter(Boolean)
+  const extraPoints = rawPoints
+    .filter(p => p?.id && !seenPoints.has(p.id) && CITIES.some(c => c.id === p.cityId))
+    .map(p => getCollectionPoint(p.id, [p]))
+    .filter(Boolean)
+  return {
+    sites: [...RELIEF_SITES, ...extraSites],
+    points: [...COLLECTION_POINTS, ...extraPoints],
+    extraSites,
+    extraPoints,
+  }
 }
 
-export function reliefSitesInCity(cityId) {
-  return RELIEF_SITES.filter((place) => place.cityId === cityId)
+export function placesInCity(cityId, extraPlaces) {
+  const merged = extraPlaces ? mergeConfiguredPlaces(extraPlaces) : null
+  return (merged ? [...CITIES, ...merged.sites, ...merged.points] : PLACES).filter((place) => place.cityId === cityId)
 }
 
-export function collectionPointsInCity(cityId) {
-  return COLLECTION_POINTS.filter((place) => place.cityId === cityId)
+export function reliefSitesInCity(cityId, extraSites) {
+  const list = extraSites?.length ? mergeConfiguredPlaces({ sites: extraSites }).sites : RELIEF_SITES
+  return list.filter((place) => place.cityId === cityId)
+}
+
+export function collectionPointsInCity(cityId, extraPoints) {
+  const list = extraPoints?.length ? mergeConfiguredPlaces({ points: extraPoints }).points : COLLECTION_POINTS
+  return list.filter((place) => place.cityId === cityId)
 }
 
 // Weather association: every place in a city reads that single city forecast.
@@ -145,8 +185,13 @@ export const FORECAST_LINKS = Object.freeze(
   Object.fromEntries([...RELIEF_SITES, ...COLLECTION_POINTS].map((place) => [place.id, place.cityId])),
 )
 
-export function forecastIdFor(placeId) {
-  return Object.hasOwn(FORECAST_LINKS, placeId) ? FORECAST_LINKS[placeId] : null
+export function forecastIdFor(placeId, extraPlaces) {
+  if (Object.hasOwn(FORECAST_LINKS, placeId)) return FORECAST_LINKS[placeId]
+  if (Array.isArray(extraPlaces)) {
+    const found = extraPlaces.find(p => p?.id === placeId)
+    if (found && CITIES.some(c => c.id === found.cityId)) return found.cityId
+  }
+  return null
 }
 
 // Same shape as locations.js WEATHER_LOCATIONS, so these drop straight into

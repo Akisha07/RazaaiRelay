@@ -1,7 +1,7 @@
 {
   "region": "ap-southeast-2",
   "stack": "razaai-pickups-demo",
-  "anchor": "2026-12-18T11:30:00.000Z",
+  "anchor": "2026-12-18T13:00:00.000Z",
   "tables": {
     "TableName": "razaai-pickups-410c03d0-f9fb-11f1-8e59-02ffc2147a8b",
     "ReliefTableName": "razaai-pickups-demo-Relief-ZRE84O8J8K7O"
@@ -90,7 +90,7 @@
                 "S": "DEMO · Kashmere Gate - Transit overpass camp (fictional)"
               },
               "createdAt": {
-                "S": "2026-12-18T10:30:00.000Z"
+                "S": "2026-12-18T12:00:00.000Z"
               },
               "clientRequestId": {
                 "S": "winter26-v1-delhi-kashmere-gate"
@@ -102,7 +102,7 @@
                 "N": "0"
               },
               "deliverBy": {
-                "S": "2026-12-18T19:30:00.000Z"
+                "S": "2026-12-20T17:00:00.000Z"
               },
               "status": {
                 "S": "OPEN"
@@ -157,7 +157,7 @@
                 "S": "winter26-v1-delhi-kashmere-gate"
               },
               "data": {
-                "S": "{\"latest\":\"winter26-v1-delhi-kashmere-gate\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":10,\"exposure\":\"Outdoors\",\"reportedAt\":1797589800000,\"demo\":true}}"
+                "S": "{\"latest\":\"winter26-v1-delhi-kashmere-gate\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":10,\"exposure\":\"Outdoors\",\"reportedAt\":1797595200000,\"demo\":true}}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -174,7 +174,7 @@
                 "S": "LOG#winter26-v1-delhi-kashmere-gate-observe"
               },
               "data": {
-                "S": "{\"id\":\"winter26-v1-delhi-kashmere-gate-observe\",\"action\":\"observe\",\"siteId\":\"delhi-kashmere-gate\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797589800000,\"report\":{\"peopleLacking\":10,\"exposure\":\"Outdoors\",\"reportedAt\":1797589800000,\"demo\":true,\"siteId\":\"delhi-kashmere-gate\",\"sequence\":1,\"id\":\"winter26-v1-delhi-kashmere-gate\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":1,\"band6to17\":2,\"band18to59\":5,\"band60plus\":2,\"notRecorded\":0},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 10 people lacking blankets\"}"
+                "S": "{\"id\":\"winter26-v1-delhi-kashmere-gate-observe\",\"action\":\"observe\",\"siteId\":\"delhi-kashmere-gate\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797595200000,\"report\":{\"peopleLacking\":10,\"exposure\":\"Outdoors\",\"reportedAt\":1797595200000,\"demo\":true,\"siteId\":\"delhi-kashmere-gate\",\"sequence\":1,\"id\":\"winter26-v1-delhi-kashmere-gate\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":1,\"band6to17\":2,\"band18to59\":5,\"band60plus\":2,\"notRecorded\":0},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 10 people lacking blankets\"}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -191,7 +191,7 @@
                 "S": "LOG#winter26-v1-delhi-kashmere-gate-verify"
               },
               "data": {
-                "S": "{\"id\":\"winter26-v1-delhi-kashmere-gate-verify\",\"action\":\"verify\",\"siteId\":\"delhi-kashmere-gate\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-delhi-kashmere-gate\",\"at\":1797590400000,\"text\":\"DEMO · Simulated coordinator review\"}"
+                "S": "{\"id\":\"winter26-v1-delhi-kashmere-gate-verify\",\"action\":\"verify\",\"siteId\":\"delhi-kashmere-gate\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-delhi-kashmere-gate\",\"at\":1797595800000,\"text\":\"DEMO · Simulated coordinator review\"}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -208,7 +208,7 @@
                 "S": "APPLIED"
               },
               "digest": {
-                "S": "6fdee00159d83be489fbd551d1226b56a0bf8e1d2967e6b50b113608299eb903"
+                "S": "8fad0d9470f7f70e5e97ff4cef16972eeb8798644efa8503466192f0b03d4778"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -265,7 +265,7 @@
                 "S": "DEMO · Sarita Vihar - Outer corridor cluster (fictional)"
               },
               "createdAt": {
-                "S": "2026-12-18T08:30:00.000Z"
+                "S": "2026-12-18T10:00:00.000Z"
               },
               "clientRequestId": {
                 "S": "winter26-v1-delhi-sarita-vihar"
@@ -277,7 +277,7 @@
                 "N": "0"
               },
               "deliverBy": {
-                "S": "2026-12-18T19:30:00.000Z"
+                "S": "2026-12-20T17:00:00.000Z"
               },
               "status": {
                 "S": "OPEN"
@@ -332,7 +332,7 @@
                 "S": "winter26-v1-delhi-sarita-vihar"
               },
               "data": {
-                "S": "{\"latest\":\"winter26-v1-delhi-sarita-vihar\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":6,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797582600000,\"demo\":true}}"
+                "S": "{\"latest\":\"winter26-v1-delhi-sarita-vihar\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":6,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797588000000,\"demo\":true}}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -349,7 +349,7 @@
                 "S": "LOG#winter26-v1-delhi-sarita-vihar-observe"
               },
               "data": {
-                "S": "{\"id\":\"winter26-v1-delhi-sarita-vihar-observe\",\"action\":\"observe\",\"siteId\":\"delhi-sarita-vihar\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797582600000,\"report\":{\"peopleLacking\":6,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797582600000,\"demo\":true,\"siteId\":\"delhi-sarita-vihar\",\"sequence\":1,\"id\":\"winter26-v1-delhi-sarita-vihar\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":0,\"band6to17\":1,\"band18to59\":3,\"band60plus\":1,\"notRecorded\":1},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 6 people lacking blankets\"}"
+                "S": "{\"id\":\"winter26-v1-delhi-sarita-vihar-observe\",\"action\":\"observe\",\"siteId\":\"delhi-sarita-vihar\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797588000000,\"report\":{\"peopleLacking\":6,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797588000000,\"demo\":true,\"siteId\":\"delhi-sarita-vihar\",\"sequence\":1,\"id\":\"winter26-v1-delhi-sarita-vihar\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":0,\"band6to17\":1,\"band18to59\":3,\"band60plus\":1,\"notRecorded\":1},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 6 people lacking blankets\"}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -366,7 +366,7 @@
                 "S": "LOG#winter26-v1-delhi-sarita-vihar-verify"
               },
               "data": {
-                "S": "{\"id\":\"winter26-v1-delhi-sarita-vihar-verify\",\"action\":\"verify\",\"siteId\":\"delhi-sarita-vihar\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-delhi-sarita-vihar\",\"at\":1797583200000,\"text\":\"DEMO · Simulated coordinator review\"}"
+                "S": "{\"id\":\"winter26-v1-delhi-sarita-vihar-verify\",\"action\":\"verify\",\"siteId\":\"delhi-sarita-vihar\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-delhi-sarita-vihar\",\"at\":1797588600000,\"text\":\"DEMO · Simulated coordinator review\"}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -383,7 +383,7 @@
                 "S": "APPLIED"
               },
               "digest": {
-                "S": "b1ecf2b1655ca74823d81b51cdd1eada5f25ded374ec67567ab78bb055329aba"
+                "S": "3fdb13d35fe84e6d9e540551b2873f25341199c157d426a15538a4f763199937"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -440,7 +440,7 @@
                 "S": "DEMO · Andheri East - Station footbridge cluster (fictional)"
               },
               "createdAt": {
-                "S": "2026-12-18T09:30:00.000Z"
+                "S": "2026-12-18T11:00:00.000Z"
               },
               "clientRequestId": {
                 "S": "winter26-v1-mumbai-andheri-east"
@@ -452,7 +452,7 @@
                 "N": "0"
               },
               "deliverBy": {
-                "S": "2026-12-18T19:30:00.000Z"
+                "S": "2026-12-20T17:00:00.000Z"
               },
               "status": {
                 "S": "OPEN"
@@ -507,7 +507,7 @@
                 "S": "winter26-v1-mumbai-andheri-east"
               },
               "data": {
-                "S": "{\"latest\":\"winter26-v1-mumbai-andheri-east\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":5,\"exposure\":\"Outdoors\",\"reportedAt\":1797586200000,\"demo\":true}}"
+                "S": "{\"latest\":\"winter26-v1-mumbai-andheri-east\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":5,\"exposure\":\"Outdoors\",\"reportedAt\":1797591600000,\"demo\":true}}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -524,7 +524,7 @@
                 "S": "LOG#winter26-v1-mumbai-andheri-east-observe"
               },
               "data": {
-                "S": "{\"id\":\"winter26-v1-mumbai-andheri-east-observe\",\"action\":\"observe\",\"siteId\":\"mumbai-andheri-east\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797586200000,\"report\":{\"peopleLacking\":5,\"exposure\":\"Outdoors\",\"reportedAt\":1797586200000,\"demo\":true,\"siteId\":\"mumbai-andheri-east\",\"sequence\":1,\"id\":\"winter26-v1-mumbai-andheri-east\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":1,\"band6to17\":0,\"band18to59\":2,\"band60plus\":2,\"notRecorded\":0},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 5 people lacking blankets\"}"
+                "S": "{\"id\":\"winter26-v1-mumbai-andheri-east-observe\",\"action\":\"observe\",\"siteId\":\"mumbai-andheri-east\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797591600000,\"report\":{\"peopleLacking\":5,\"exposure\":\"Outdoors\",\"reportedAt\":1797591600000,\"demo\":true,\"siteId\":\"mumbai-andheri-east\",\"sequence\":1,\"id\":\"winter26-v1-mumbai-andheri-east\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":1,\"band6to17\":0,\"band18to59\":2,\"band60plus\":2,\"notRecorded\":0},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 5 people lacking blankets\"}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -541,7 +541,7 @@
                 "S": "LOG#winter26-v1-mumbai-andheri-east-verify"
               },
               "data": {
-                "S": "{\"id\":\"winter26-v1-mumbai-andheri-east-verify\",\"action\":\"verify\",\"siteId\":\"mumbai-andheri-east\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-mumbai-andheri-east\",\"at\":1797586800000,\"text\":\"DEMO · Simulated coordinator review\"}"
+                "S": "{\"id\":\"winter26-v1-mumbai-andheri-east-verify\",\"action\":\"verify\",\"siteId\":\"mumbai-andheri-east\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-mumbai-andheri-east\",\"at\":1797592200000,\"text\":\"DEMO · Simulated coordinator review\"}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -558,7 +558,7 @@
                 "S": "APPLIED"
               },
               "digest": {
-                "S": "398fa2a92b4c6f641f2d67ee8793d61afd38b9605fc73cebbcc63a128fa8d9ab"
+                "S": "9832d992c7e9e647ac7a1223cb0854c91d72d9dcb7e8a15690a75ae8faf47e84"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -615,7 +615,7 @@
                 "S": "DEMO · Kurla - Terminus open-air site (fictional)"
               },
               "createdAt": {
-                "S": "2026-12-17T20:30:00.000Z"
+                "S": "2026-12-17T22:00:00.000Z"
               },
               "clientRequestId": {
                 "S": "winter26-v1-mumbai-kurla"
@@ -627,7 +627,7 @@
                 "N": "0"
               },
               "deliverBy": {
-                "S": "2026-12-18T19:30:00.000Z"
+                "S": "2026-12-20T17:00:00.000Z"
               },
               "status": {
                 "S": "OPEN"
@@ -682,7 +682,7 @@
                 "S": "winter26-v1-mumbai-kurla"
               },
               "data": {
-                "S": "{\"latest\":\"winter26-v1-mumbai-kurla\",\"sequence\":1,\"verified\":false,\"summary\":{\"peopleLacking\":3,\"exposure\":\"Indoors\",\"reportedAt\":1797539400000,\"demo\":true}}"
+                "S": "{\"latest\":\"winter26-v1-mumbai-kurla\",\"sequence\":1,\"verified\":false,\"summary\":{\"peopleLacking\":3,\"exposure\":\"Indoors\",\"reportedAt\":1797544800000,\"demo\":true}}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -699,7 +699,7 @@
                 "S": "LOG#winter26-v1-mumbai-kurla-observe"
               },
               "data": {
-                "S": "{\"id\":\"winter26-v1-mumbai-kurla-observe\",\"action\":\"observe\",\"siteId\":\"mumbai-kurla\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797539400000,\"report\":{\"peopleLacking\":3,\"exposure\":\"Indoors\",\"reportedAt\":1797539400000,\"demo\":true,\"siteId\":\"mumbai-kurla\",\"sequence\":1,\"id\":\"winter26-v1-mumbai-kurla\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":true},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 3 people lacking blankets\"}"
+                "S": "{\"id\":\"winter26-v1-mumbai-kurla-observe\",\"action\":\"observe\",\"siteId\":\"mumbai-kurla\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797544800000,\"report\":{\"peopleLacking\":3,\"exposure\":\"Indoors\",\"reportedAt\":1797544800000,\"demo\":true,\"siteId\":\"mumbai-kurla\",\"sequence\":1,\"id\":\"winter26-v1-mumbai-kurla\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":true},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 3 people lacking blankets\"}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -716,7 +716,7 @@
                 "S": "APPLIED"
               },
               "digest": {
-                "S": "72d2d6ebd97492e13204fdf9430e34d08eb857dd953f8e93258ee4fe607fd75c"
+                "S": "e821b4a5b558a6797e7356e6c0d9d7d2df9780d69588d51c667726a92ac6b2d3"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -773,7 +773,7 @@
                 "S": "DEMO · Worli - Seaface shelter cluster (fictional)"
               },
               "createdAt": {
-                "S": "2026-12-17T06:30:00.000Z"
+                "S": "2026-12-17T08:00:00.000Z"
               },
               "clientRequestId": {
                 "S": "winter26-v1-mumbai-worli"
@@ -785,7 +785,7 @@
                 "N": "0"
               },
               "deliverBy": {
-                "S": "2026-12-18T19:30:00.000Z"
+                "S": "2026-12-20T17:00:00.000Z"
               },
               "status": {
                 "S": "OPEN"
@@ -840,7 +840,7 @@
                 "S": "winter26-v1-mumbai-worli"
               },
               "data": {
-                "S": "{\"latest\":\"winter26-v1-mumbai-worli\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":9,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797489000000,\"demo\":true}}"
+                "S": "{\"latest\":\"winter26-v1-mumbai-worli\",\"sequence\":1,\"verified\":true,\"summary\":{\"peopleLacking\":9,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797494400000,\"demo\":true}}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -857,7 +857,7 @@
                 "S": "LOG#winter26-v1-mumbai-worli-observe"
               },
               "data": {
-                "S": "{\"id\":\"winter26-v1-mumbai-worli-observe\",\"action\":\"observe\",\"siteId\":\"mumbai-worli\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797489000000,\"report\":{\"peopleLacking\":9,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797489000000,\"demo\":true,\"siteId\":\"mumbai-worli\",\"sequence\":1,\"id\":\"winter26-v1-mumbai-worli\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":1,\"band6to17\":2,\"band18to59\":4,\"band60plus\":1,\"notRecorded\":1},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 9 people lacking blankets\"}"
+                "S": "{\"id\":\"winter26-v1-mumbai-worli-observe\",\"action\":\"observe\",\"siteId\":\"mumbai-worli\",\"demo\":true,\"actor\":\"DEMO reporter\",\"role\":\"DEMO reporter\",\"at\":1797494400000,\"report\":{\"peopleLacking\":9,\"exposure\":\"Partially sheltered\",\"reportedAt\":1797494400000,\"demo\":true,\"siteId\":\"mumbai-worli\",\"sequence\":1,\"id\":\"winter26-v1-mumbai-worli\",\"reportedBy\":\"DEMO reporter\",\"reporterRole\":\"DEMO reporter\",\"ageBands\":{\"unknown\":false,\"band0to5\":1,\"band6to17\":2,\"band18to59\":4,\"band60plus\":1,\"notRecorded\":1},\"verification\":\"Unverified\",\"notes\":\"DEMO · Fictional training count. No real people or organisations.\"},\"text\":\"DEMO · Reported 9 people lacking blankets\"}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -874,7 +874,7 @@
                 "S": "LOG#winter26-v1-mumbai-worli-verify"
               },
               "data": {
-                "S": "{\"id\":\"winter26-v1-mumbai-worli-verify\",\"action\":\"verify\",\"siteId\":\"mumbai-worli\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-mumbai-worli\",\"at\":1797489600000,\"text\":\"DEMO · Simulated coordinator review\"}"
+                "S": "{\"id\":\"winter26-v1-mumbai-worli-verify\",\"action\":\"verify\",\"siteId\":\"mumbai-worli\",\"demo\":true,\"actor\":\"DEMO coordinator\",\"role\":\"DEMO coordinator\",\"verified\":\"winter26-v1-mumbai-worli\",\"at\":1797495000000,\"text\":\"DEMO · Simulated coordinator review\"}"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"
@@ -891,7 +891,7 @@
                 "S": "APPLIED"
               },
               "digest": {
-                "S": "596585011fc15d095d034e90dfccc5a48aebe04b99b2e230fffdde8ca1b73f9b"
+                "S": "f533d8eb781b39b654c39ea8ececf2236d1d149d13aabe3d6a915ed27407a163"
               }
             },
             "ConditionExpression": "attribute_not_exists(PK)"

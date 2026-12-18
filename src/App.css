@@ -70,7 +70,7 @@ dialog p {margin:18px 0;color:var(--muted)}
 .weather-error {display:flex;align-items:flex-start;gap:12px;background:#fff6e3;border:1px solid #f7d798;color:#8e510b}
 .weather-error-title {font-weight:700;margin-bottom:2px}
 .weather-error small {margin-top:4px;color:inherit;opacity:.85}
-.weather-grid {display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:20px 25px;border-top:1px solid var(--line)}
+.weather-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;padding:20px 25px;border-top:1px solid var(--line)}
 .weather-card {border:1px solid var(--line);border-radius:14px;padding:16px;background:#fbfdfd;display:flex;flex-direction:column;gap:14px}
 .weather-card-head {display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .weather-card-head h3 {margin:0;font-size:16px;color:#162f3c}
@@ -215,3 +215,45 @@ button:focus-visible,input:focus-visible {outline:3px solid #4ca9aa;outline-offs
 .mission-evidence {border-radius:12px;background:#f1f8fa;border:1px solid #cbdce0;padding:14px;color:#1d4b5c;font-size:13px}
 .mission-evidence p {margin:7px 0!important;color:#305965!important}
 .mission-evidence small {display:block;margin-top:7px;font-size:12px;line-height:1.5}
+
+.relief-section,.mission-progress-card {margin-bottom:20px}
+.panel .compact-btn,.panel .city-switch button,.panel .retry-row button {width:auto;min-height:36px;padding:8px 13px;font-size:13px}
+.city-switch {display:flex;gap:8px;flex-wrap:wrap}
+.city-weather-box {margin:14px 0 18px;padding:14px 16px;border-radius:12px;border:1px solid #cbe0e6;background:#f3f9fb;display:grid;gap:6px}
+.city-weather-box .row {gap:10px;align-items:center}
+.city-weather-box .pill + .pill {margin-left:8px}
+.city-weather-box p {margin:0;color:#162f3c}
+.site-cards-grid {display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+.site-summary-card {border:1px solid var(--line);border-radius:14px;padding:16px;background:#fbfdfd;display:flex;flex-direction:column;gap:12px;justify-content:space-between}
+.site-summary-card.selected {border-color:var(--green);box-shadow:0 0 0 2px #08786e22;background:#f6fbfa}
+.site-summary-card h3 {margin:0;font-size:16px;color:#162f3c}
+.site-summary-card button {margin-top:4px}
+.neutral-pill {background:#edf3f5;color:#47616f}
+.request-metrics {margin:0;display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.request-metrics dt {font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+.request-metrics dd {margin:2px 0 0;font-size:16px;font-weight:700;color:#162f3c}
+.site-empty-note {margin:0!important;padding:10px 0;border-top:1px solid var(--line);font-size:13px!important}
+.site-meta-lines {display:grid;gap:3px}
+.site-detail-panel {border:1px solid var(--line);border-radius:14px;padding:20px;background:#fff;display:grid;gap:16px}
+.site-detail-panel h3 {margin:0;font-size:18px;color:#162f3c}
+.site-detail-panel h4 {margin:0;font-size:16px;color:#162f3c}
+.request-form,.open-request-detail,.linked-mission-builder {display:grid;gap:12px}
+.panel .request-form {margin-top:0;gap:12px}
+.open-request-detail p,.linked-mission-builder p {margin:0}
+.linked-mission-builder {padding-top:14px;border-top:1px solid var(--line)}
+.bundle-checklist {display:grid;gap:10px}
+.panel label.bundle-option {display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:#fbfdfd;cursor:pointer;font-weight:400}
+.panel label.bundle-option.checked {border-color:var(--green);background:#eef8f6}
+.bundle-option input {width:18px;height:18px;margin:0;flex-shrink:0}
+.coverage-summary {display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 14px;border-radius:10px;background:#f4f8fa;font-size:14px}
+.retry-row {display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.field-error {color:#a33520!important;margin:0!important;font-weight:600}
+.mission-progress-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}
+.mission-progress-grid .mission {margin-top:0;padding:18px;border:1px solid var(--line);border-radius:14px;background:#fbfdfd}
+@media(max-width:940px){
+  .site-cards-grid {grid-template-columns:1fr 1fr}
+}
+@media(max-width:780px){
+  .site-cards-grid,.mission-progress-grid {grid-template-columns:1fr}
+  .site-detail-panel {padding:15px}
+}

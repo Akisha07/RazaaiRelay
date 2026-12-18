@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { points, tasks } from './catalog.mjs'
+import { requestStore, validateRequest, validSite } from './requests.mjs'
 
 const BUNDLE_STATES = ['AVAILABLE', 'CLAIMED', 'PICKED_UP']
 const MISSION_STATES = ['DRAFT', 'APPROVED', 'CANCELLED']
@@ -21,6 +22,21 @@ function conditionalConflict(error) {
   return error.name === 'TransactionCanceledException' && Array.isArray(reasons) &&
     reasons.some(reason => reason?.Code === 'ConditionalCheckFailed') &&
     reasons.every(reason => ['None', 'ConditionalCheckFailed'].includes(reason?.Code))
+}
+
+function missionConflict(error) {
+  if (conditionalConflict(error) || error.name === 'TransactionConflictException') return true
+  const reasons = error.CancellationReasons
+  return error.name === 'TransactionCanceledException' && Array.isArray(reasons) &&
+    reasons.some(reason => reason?.Code === 'TransactionConflict') &&
+    reasons.every(reason => ['None', 'ConditionalCheckFailed', 'TransactionConflict'].includes(reason?.Code))
+}
+
+// The six canonical site IDs are city-prefixed locality names. Only format
+// the validated, persisted site, never free text from a linked mission POST.
+function siteDestination(siteId) {
+  const [city, ...area] = siteId.split('-').map(word => word[0].toUpperCase() + word.slice(1))
+  return area.join(' ') + ', ' + city
 }
 
 function jsonBody(event) {
@@ -107,7 +123,8 @@ function parseGroups(rawGroups) {
   return trimmed.split(/[\s,]+/).map(item => item.trim()).filter(Boolean)
 }
 
-export function createHandler(db, table, clientId, missionsTable = null, coordinatorGroup = null) {
+export function createHandler(db, table, clientId, missionsTable = null, coordinatorGroup = null, reliefTable = null) {
+  const requests = requestStore(db, reliefTable)
   const key = task => ({ TableName: table, Key: { bundleId: { S: task.bundleId } } })
   const read = async task => (await db.getItem({ ...key(task), ConsistentRead: true })).Item
   const readMission = async missionId => (await db.getItem({
@@ -137,6 +154,18 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
     })
   }
 
+  function missionLink(item) {
+    if (!item.requestId && !item.siteId && !item.missionCoverageQuantity) return null
+    const requestId = item.requestId?.S
+    const siteId = item.siteId?.S
+    const missionCoverageQuantity = Number(item.missionCoverageQuantity?.N)
+    if (!validId(requestId) || !validSite(siteId) || item.destination?.S !== siteDestination(siteId) ||
+        missionCoverageQuantity !== missionTaskList(item).reduce((sum, task) => sum + task.blankets, 0)) {
+      throw new Error('Inconsistent mission linkage')
+    }
+    return { requestId, siteId, missionCoverageQuantity }
+  }
+
   function missionView(missionItem, rows) {
     const state = missionItem?.state?.S
     const requirement = Number(missionItem?.requirement?.N)
@@ -155,6 +184,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
     })
     return {
       missionId: missionItem.missionId?.S,
+      ...missionLink(missionItem),
       destination: missionItem.destination?.S,
       requirement,
       state,
@@ -244,15 +274,36 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
     // changes cannot forge it, and a volunteer token never carries it.
     const groups = parseGroups(claims['cognito:groups'])
     const coordinator = Boolean(coordinatorGroup && groups.includes(coordinatorGroup))
-    function requireCoordinator() {
-      if (!missionsTable || !coordinatorGroup) {
-        return reply(503, { message: 'Mission planning is not configured.' })
+    function requireCoordinator(target = missionsTable) {
+      if (!target || !coordinatorGroup) {
+        return reply(503, { message: 'Coordinator service is not configured.' })
       }
       if (!coordinator) return reply(403, { message: 'Coordinator access required.' })
       return null
     }
 
+    const requestRoute = event.routeKey === 'GET /requests' || event.routeKey === 'POST /requests'
     try {
+      if (requestRoute) {
+        const denied = requireCoordinator(reliefTable)
+        if (denied) return denied
+        if (event.routeKey === 'GET /requests') {
+          const siteId = event.queryStringParameters?.siteId
+          if (siteId !== undefined && !validSite(siteId)) return reply(400, { message: 'Unknown relief site.' })
+          return reply(200, { requests: await requests.list(siteId) })
+        }
+        const { value, error } = jsonBody(event)
+        const problem = error || validateRequest(value)
+        if (problem) return reply(400, { message: problem })
+        try {
+          return reply(201, { request: await requests.create(value, subject), replay: false })
+        } catch (error) {
+          if (!conditionalConflict(error)) throw error
+          const result = await requests.resolveConflict(value, subject)
+          return result.request ? reply(200, { ...result, replay: true }) : reply(409, result)
+        }
+      }
+
       if (event.routeKey === 'GET /pickups') {
         const destinations = new Map()
         const pickups = await Promise.all(tasks.map(async task => {
@@ -433,11 +484,18 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         if (denied) return denied
         const parsed = jsonBody(event)
         if (parsed.error) return reply(400, { message: parsed.error })
-        const { destination, requirement, taskIds } = parsed.value
-        if (typeof destination !== 'string' || !destination.trim() || destination.trim().length > 120) {
+        const { destination, requirement, taskIds, requestId, siteId, expectedRequestVersion } = parsed.value
+        const linked = ['requestId', 'siteId', 'expectedRequestVersion', 'missionCoverageQuantity']
+          .some(field => Object.hasOwn(parsed.value, field))
+        if (linked && (!validId(requestId) || !validSite(siteId) ||
+            !Number.isSafeInteger(expectedRequestVersion) || expectedRequestVersion < 1 ||
+            Object.keys(parsed.value).some(field => !['requestId', 'siteId', 'expectedRequestVersion', 'taskIds', 'requirement'].includes(field)))) {
+          return reply(400, { message: 'Supply requestId, siteId, expectedRequestVersion, taskIds and optionally requirement. The server determines destination and coverage.' })
+        }
+        if (!linked && (typeof destination !== 'string' || !destination.trim() || destination.trim().length > 120)) {
           return reply(400, { message: 'Destination must be a short place name.' })
         }
-        if (!Number.isSafeInteger(requirement) || requirement < 1) {
+        if ((!linked || requirement !== undefined) && (!Number.isSafeInteger(requirement) || requirement < 1)) {
           return reply(400, { message: 'Blanket requirement must be a positive whole number.' })
         }
         if (!Array.isArray(taskIds) || taskIds.length < 1) {
@@ -453,8 +511,12 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           selected.push(task)
         }
 
-        // Read before commit: every bundle must still be free stock, and the
-        // chosen tasks must cover the destination's blanket requirement.
+        // Catalog counts are checked against every physical bundle at commit.
+        const committed = selected.reduce((sum, task) => sum + task.blankets, 0)
+        const coverage = linked
+          ? await requests.coverageChange({ requestId, siteId, expectedRequestVersion }, committed)
+          : null
+        if (coverage?.status) return reply(coverage.status, coverage)
         const rows = await Promise.all(selected.map(readBundle))
         for (const row of rows) {
           if (row.state !== 'AVAILABLE') {
@@ -464,8 +526,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             return reply(409, { message: row.task.bundleId + ' is already committed to another mission.' })
           }
         }
-        const committed = rows.reduce((sum, row) => sum + row.task.blankets, 0)
-        if (committed < requirement) {
+        if (requirement !== undefined && committed < requirement) {
           return reply(400, {
             message: 'Selected pickups cover ' + committed + ' blankets, below the requirement of ' + requirement + '.',
           })
@@ -475,8 +536,13 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         const now = new Date().toISOString()
         const missionItem = {
           missionId: { S: missionId },
-          destination: { S: destination.trim() },
-          requirement: { N: String(requirement) },
+          destination: { S: linked ? siteDestination(coverage.request.siteId) : destination.trim() },
+          requirement: { N: String(requirement ?? committed) },
+          ...(linked && {
+            requestId: { S: coverage.request.requestId },
+            siteId: { S: coverage.request.siteId },
+            missionCoverageQuantity: { N: String(committed) },
+          }),
           state: { S: 'DRAFT' },
           createdBy: { S: subject },
           createdAt: { S: now },
@@ -503,6 +569,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
                   ExpressionAttributeNames: { '#mission': 'missionId' },
                 },
               },
+              ...(coverage ? [coverage.write] : []),
               ...rows.map(row => ({
                 Update: {
                   TableName: table,
@@ -523,7 +590,8 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             ],
           })
         } catch (error) {
-          if (conditionalConflict(error)) {
+          if (missionConflict(error)) {
+            if (linked) return reply(409, { message: 'Request or inventory changed. Refresh the request version and available packages before retrying.' })
             return reply(409, { message: 'Inventory changed while creating this mission. Review and retry.' })
           }
           throw error
@@ -543,13 +611,16 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         const missionItem = await readMission(missionId)
         if (!missionItem) return reply(404, { message: 'Unknown mission.' })
         const phase = missionItem.state?.S
-        if (phase === 'CANCELLED') return reply(200, { cancelled: true, replay: true, missionId })
+        const link = missionLink(missionItem)
+        if (phase === 'CANCELLED') return reply(200, { cancelled: true, replay: true, missionId, ...link })
         if (!['DRAFT', 'APPROVED'].includes(phase)) throw new Error('Inconsistent mission record')
         const rows = await Promise.all(missionTaskList(missionItem).map(readBundle))
         if (rows.some(row => row.state !== 'AVAILABLE' || row.item.missionId?.S !== missionId ||
             row.item.missionState?.S !== phase)) {
           return reply(409, { message: 'A package has been claimed or collected. It must not be silently unassigned.' })
         }
+        const coverage = link ? await requests.coverageChange(link, -link.missionCoverageQuantity) : null
+        if (coverage?.status) return reply(coverage.status, coverage)
         try {
           await db.transactWriteItems({
             TransactItems: [
@@ -558,16 +629,22 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
                   TableName: missionsTable,
                   Key: { missionId: { S: missionId } },
                   UpdateExpression: 'SET #state = :cancelled, #cancelledAt = :now, #cancelledBy = :by',
-                  ConditionExpression: '#state = :phase',
+                  ConditionExpression: link
+                    ? '#state = :phase AND requestId = :request AND siteId = :site AND missionCoverageQuantity = :coverage'
+                    : '#state = :phase',
                   ExpressionAttributeNames: {
                     '#state': 'state', '#cancelledAt': 'cancelledAt', '#cancelledBy': 'cancelledBy',
                   },
                   ExpressionAttributeValues: {
                     ':cancelled': { S: 'CANCELLED' }, ':now': { S: new Date().toISOString() },
                     ':by': { S: subject }, ':phase': { S: phase },
+                    ...(link && {
+                      ':request': missionItem.requestId, ':site': missionItem.siteId, ':coverage': missionItem.missionCoverageQuantity,
+                    }),
                   },
                 },
               },
+              ...(coverage ? [coverage.write] : []),
               ...rows.map(row => ({
                 Update: {
                   TableName: table, Key: { bundleId: { S: row.task.bundleId } },
@@ -585,9 +662,9 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
               })),
             ],
           })
-          return reply(200, { cancelled: true, replay: false, missionId })
+          return reply(200, { cancelled: true, replay: false, missionId, ...link })
         } catch (error) {
-          if (!conditionalConflict(error)) throw error
+          if (!missionConflict(error)) throw error
           return reply(409, { message: 'Mission commitments changed. Refresh before retrying cancellation.' })
         }
       }
@@ -603,6 +680,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         const state = missionItem.state?.S
         if (!MISSION_STATES.includes(state)) throw new Error('Inconsistent mission record')
         if (state === 'CANCELLED') return reply(409, { message: 'This mission was cancelled and cannot be approved.' })
+        missionLink(missionItem)
 
         // Approval is idempotent and never a state transition backwards: an
         // approved mission stays approved and cannot be revoked here.
@@ -674,6 +752,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
 
       return reply(404, { message: 'Unknown route.' })
     } catch {
+      if (requestRoute) return reply(503, { message: 'Relief request state could not be confirmed. Retry with the same clientRequestId.' })
       return reply(503, { message: 'Inventory could not be confirmed. Refresh before retrying.' })
     }
   }

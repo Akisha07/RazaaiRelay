@@ -76,6 +76,46 @@ its bundles; any claimed or physically collected bundle blocks the whole cancell
 The cancellation is retained as a historical mission record, with no current
 commitment. Other mission edits and deliveries to beneficiaries are not supported.
 
+### Request-linked missions (backend Phase 2)
+
+The existing unlinked POST remains available. For a linked draft, first read
+`GET /requests?siteId=delhi-kashmere-gate` as a coordinator. Use the open
+request's ID and version in `POST /missions`, for example:
+
+```json
+{
+  "requestId": "request-<uuid>",
+  "siteId": "delhi-kashmere-gate",
+  "expectedRequestVersion": 1,
+  "taskIds": ["pick-001", "pick-002"]
+}
+```
+
+Do not send a destination or calculated coverage. The server derives the label
+from the persisted site. Optional `requirement` is the mission's positive minimum
+target and defaults to the selected package total. The response includes
+`requestId`, `siteId` and `missionCoverageQuantity`. This last field always
+records the original physical contribution, even on a cancelled mission.
+
+Draft creation adds the entire package sum to active coverage. Packages must
+fit within uncovered demand. Eligible cancellation subtracts that same sum
+once. Both changes increment the request version in the same transaction as
+the mission and bundles. Approval, pickup claim, release and collection leave
+the request unchanged. For 40 requested and 10 reserved, 40 are outstanding
+and 30 are uncovered. Refresh requests and inventory after each write. On
+409 or a lost response, inspect missions before reviewing another selection.
+Retrying the original create with an old version cannot reserve again.
+
+Only a future accepted destination handoff should transfer the credited quantity
+from active coverage to delivered quantity. That transaction must also record
+the unique handoff and protect against duplicate credits. Phase 2 has no such
+mutation. Source collection alone never reduces outstanding demand.
+
+Deployment requires the Phase 1 Relief table, request routes, RELIEF_TABLE
+configuration and scoped UpdateItem permission on Relief. Upgrade all writers
+before enabling linked creates. Older cancellation handlers cannot restore
+coverage for linked missions.
+
 All routes require a Bearer access token from this client with openid scope. API Gateway
 checks issuer, audience/client ID, signature, time and scope. Lambda also checks
 token_use and client_id, then uses sub from the authorized event, plus the

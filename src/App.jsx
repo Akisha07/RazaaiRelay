@@ -2,6 +2,7 @@ import { configured, finishLogin, loadWorkspace, signIn, signOut } from './picku
 import { useEffect, useRef, useState } from 'react'
 import { inventory, sites, initialPlanning, total, recommend, decide } from './plan'
 import { fetchWeather, formatIstTimestamp } from './weather'
+import { CITY_WEATHER_LOCATIONS } from './geography'
 import { initialReports, stationUpdate } from './reports'
 import { Recommendation } from './Recommendation'
 import { WeatherSection } from './WeatherSection'
@@ -30,7 +31,7 @@ function toErrorWeatherState(err) {
 }
 
 function subscribeWeatherFetch(signal, onUpdate) {
-  fetchWeather({ signal }).then(
+  fetchWeather({ locations: CITY_WEATHER_LOCATIONS, forecastDays: 2, signal }).then(
     (data) => {
       if (!signal.aborted) {
         onUpdate(toReadyWeatherState(data))
@@ -139,8 +140,17 @@ function Planning({ session }) {
       {['Operations', 'Field observations', 'Weather', 'Planning demo'].filter(name => session || name !== 'Operations').map(name =>
         <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => setPage(name)}>{name}</button>)}
     </nav>
-    {session && <div hidden={page !== 'Operations'}><Missions session={session} reports={reports}
-      forecasts={weather.status === 'ready' ? weather.data.locations : []} now={now}/></div>}
+    {session && (
+      <div hidden={page !== 'Operations'}>
+        <Missions
+          session={session}
+          forecasts={weather.status === 'ready' ? weather.data.locations : []}
+          weatherStatus={weather.status}
+          now={now}
+          onOpenWeather={() => setPage('Weather')}
+        />
+      </div>
+    )}
     <div hidden={page !== 'Planning demo'}>
       <p className="notice">Local planning exercise · These 100 blankets are separate from the 18-blanket collection pilot. Changes stay in this browser tab and reset on reload.</p>
       <section className="metrics card">
@@ -183,7 +193,7 @@ function Planning({ session }) {
       />
     </div>
     <div hidden={page !== 'Weather'}>
-      <WeatherSection weather={weather} onRefresh={handleRefreshWeather} />
+      <WeatherSection weather={weather} onRefresh={handleRefreshWeather} now={now} />
     </div>
     <dialog ref={dialog} aria-labelledby="update">
       <h2 id="update">Update verified need</h2>

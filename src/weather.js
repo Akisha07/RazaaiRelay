@@ -92,7 +92,7 @@ export function formatHourlyTimeIst(isoDateTime) {
   return `${istTimeFormatter.format(parsed)} IST`
 }
 
-export function buildWeatherUrl(locations = WEATHER_LOCATIONS) {
+export function buildWeatherUrl(locations = WEATHER_LOCATIONS, { forecastDays = 1 } = {}) {
   if (!Array.isArray(locations) || locations.length === 0) {
     throw new Error('At least one weather location is required.')
   }
@@ -102,7 +102,7 @@ export function buildWeatherUrl(locations = WEATHER_LOCATIONS) {
     hourly: 'temperature_2m,apparent_temperature',
     daily: 'temperature_2m_min',
     timezone: IST_TIME_ZONE,
-    forecast_days: '1',
+    forecast_days: String(forecastDays),
   })
   return `${OPEN_METEO_ENDPOINT}?${params.toString()}`
 }
@@ -160,6 +160,7 @@ function parseLocationEntry(entry, location, istParts) {
       temperature2m: null,
       apparentTemperature: null,
       dailyMin: null,
+      hourlySeries: { time: [], temperature_2m: [] },
       units: { temperature2m: '°C', apparentTemperature: '°C', dailyMin: '°C' },
     }
   }
@@ -178,6 +179,7 @@ function parseLocationEntry(entry, location, istParts) {
       temperature2m: null,
       apparentTemperature: null,
       dailyMin: null,
+      hourlySeries: { time: [], temperature_2m: [] },
       units: { temperature2m: '°C', apparentTemperature: '°C', dailyMin: '°C' },
     }
   }
@@ -196,6 +198,12 @@ function parseLocationEntry(entry, location, istParts) {
   const hourlyTimes = hourly && Array.isArray(hourly.time) ? hourly.time : []
   const hourlyTemps = hourly && Array.isArray(hourly.temperature_2m) ? hourly.temperature_2m : []
   const hourlyApparent = hourly && Array.isArray(hourly.apparent_temperature) ? hourly.apparent_temperature : []
+
+  // The full hourly series survives parsing so callers can read hours other
+  // than the current one (for example the 18:00-08:00 overnight minimum).
+  // It is the raw Open-Meteo data: Asia/Kolkata wall-clock strings and the
+  // temperatures exactly as returned, with nothing filled in or dropped.
+  const hourlySeries = { time: [...hourlyTimes], temperature_2m: [...hourlyTemps] }
 
   const hourIdx = selectHourlyIndex(hourlyTimes, forecastDate ?? istParts.date, istParts.hourSuffix)
   const hourlyTime = hourIdx !== -1 && typeof hourlyTimes[hourIdx] === 'string' ? hourlyTimes[hourIdx] : null
@@ -223,6 +231,7 @@ function parseLocationEntry(entry, location, istParts) {
     forecastDateLabel: effectiveDateLabel,
     hourlyTime,
     hourlyTimeLabel,
+    hourlySeries,
     temperature2m,
     apparentTemperature,
     dailyMin,
@@ -269,6 +278,7 @@ export function parseWeatherResponse(payload, { locations = WEATHER_LOCATIONS, n
 
 export async function fetchWeather({
   locations = WEATHER_LOCATIONS,
+  forecastDays = 1,
   fetchImpl = globalThis.fetch,
   signal,
   now,
@@ -277,7 +287,7 @@ export async function fetchWeather({
     throw new Error('Fetch API is not available in this environment.')
   }
 
-  const url = buildWeatherUrl(locations)
+  const url = buildWeatherUrl(locations, { forecastDays })
   const response = await fetchImpl(url, { signal })
 
   let payload

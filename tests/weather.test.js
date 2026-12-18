@@ -51,6 +51,13 @@ test('buildWeatherUrl builds a single Open-Meteo request for Delhi, Jaipur, and 
   assert.equal(url.searchParams.get('timezone'), 'Asia/Kolkata')
   assert.equal(url.searchParams.get('forecast_days'), '1')
   assert.equal(WEATHER_LOCATIONS.map((loc) => loc.name).join(','), 'Delhi,Jaipur,Lucknow')
+
+  const twoDayUrl = new URL(buildWeatherUrl([
+    { id: 'delhi', name: 'Delhi', latitude: 28.6139, longitude: 77.2090 },
+    { id: 'mumbai', name: 'Mumbai', latitude: 19.0760, longitude: 72.8777 },
+  ], { forecastDays: 2 }))
+  assert.equal(twoDayUrl.searchParams.get('forecast_days'), '2')
+  assert.equal(twoDayUrl.searchParams.get('latitude'), '28.6139,19.076')
 })
 
 test('parseWeatherResponse parses all three locations for current IST hour and formats IST dates', () => {

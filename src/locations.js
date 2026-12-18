@@ -1,3 +1,8 @@
+// LEGACY DEMO MAPPING — kept as-is because plan.js, reports.js, missionContext.js
+// and four test files depend on these exact IDs. The canonical demonstration
+// geography (Delhi / Mumbai cities, six relief sites, four collection hubs)
+// lives in geography.js. New work must use those identifiers; this module is
+// retired once the planning demo is migrated.
 export const DISTRIBUTION_LOCATIONS = [
   {
     id: 'railway-station-area',

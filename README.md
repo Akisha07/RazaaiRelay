@@ -8,6 +8,33 @@ labelled local demonstration held in React state; the relief missions and volunt
 pickups sections read the authoritative DynamoDB inventory and are never combined
 with it.
 
+## Demonstration geography
+
+`src/geography.js` holds the canonical location-first model: two city-level
+operational areas (`delhi`, `mumbai`), six fictional relief sites
+(`delhi-chandni-chowk`, `delhi-kashmere-gate`, `delhi-sarita-vihar`,
+`mumbai-andheri-east`, `mumbai-kurla`, `mumbai-worli`) and four fictional
+collection hubs, two per city. Cities, relief sites and collection points are
+three distinct entity types; coordinates are approximate to about 1 km and every
+fictional place is marked `simulated: true`. Nothing here names a real NGO and
+no stock or backend record is changed by it.
+
+`src/forecast.js` adds weather helpers on top of the existing Open-Meteo
+integration: city-level forecast sharing per site, `Asia/Kolkata` timestamp
+parsing, the 18:00–08:00 overnight minimum across midnight, and freshness that
+keeps forecast validity time separate from retrieval time. `src/geography.js`
+also provides a straight-line (haversine) distance helper for ranking collection
+points — never driving distance or travel time.
+
+**Migration:** `src/locations.js` still drives the existing Delhi/Jaipur/Lucknow
+three-site planning demo because `plan.js`, `reports.js`, `missionContext.js` and
+four test files depend on those exact IDs. Replacing it would break working
+screens, so it is deliberately untouched. New work — relief requests and mission
+linkage — must use the identifiers exported from `src/geography.js`; the legacy
+module is retired once the planning demo is migrated, at which point
+`WEATHER_LOCATIONS` is replaced by `CITY_WEATHER_LOCATIONS` and the Open-Meteo
+request simply gains Mumbai.
+
 ## React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.

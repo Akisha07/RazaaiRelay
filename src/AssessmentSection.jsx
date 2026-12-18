@@ -126,8 +126,8 @@ function ObservationEditor({ report, onSave }) {
 export function AssessmentSection({ reports, now, save, forecasts, weatherStatus = 'ready' }) {
   return <section className="card assessment" aria-labelledby="assessment-title">
     <div className="heading">
-      <h2 id="assessment-title">Cold-response assessment</h2>
-      <p>Fictional field observations. Confirm unverified reports and those at least {freshnessHours} hours old. Linked cities are illustrative demo locations, not verified relief sites; editing observations leaves planning demand and allocations unchanged.</p>
+      <h2 id="assessment-title">Cold-response assessment (Planning demo)</h2>
+      <p>Sample field observations for the local 100-blanket planning exercise (distinct from the Delhi/Mumbai AWS requests in Operations). Confirm unverified reports and those at least {freshnessHours} hours old.</p>
     </div>
     {reports.map(report => {
       const demoLocation = getDistributionLocation(report.locationId)

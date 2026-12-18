@@ -148,11 +148,15 @@ export function createFakeDb() {
     if (!found) throw new Error('Unknown table ' + name)
     return found
   }
-  const idOf = (target, key) => key[target.keyAttr]?.S
+  const idOf = (target, key) => {
+    const parts = target.keys.map(name => key[name]?.S)
+    if (parts.some(part => !part)) throw new Error('Missing DynamoDB key')
+    return JSON.stringify(parts)
+  }
 
   return {
-    createTable(name, keyAttr) {
-      tables.set(name, { keyAttr, items: new Map() })
+    createTable(name, ...keys) {
+      tables.set(name, { keys, items: new Map() })
     },
 
     async getItem({ TableName, Key }) {
@@ -163,8 +167,7 @@ export function createFakeDb() {
 
     async putItem(request) {
       const target = table(request.TableName)
-      const id = request.Item?.[target.keyAttr]?.S
-      if (!id) throw new Error('Put item is missing its key')
+      const id = idOf(target, request.Item)
       if (!checkCondition(request, target.items.get(id))) throw conditionalFailed()
       target.items.set(id, clone(request.Item))
     },
@@ -192,7 +195,8 @@ export function createFakeDb() {
       const page = ids.slice(start, Limit ? start + Limit : undefined)
       const Items = page.map(id => clone(target.items.get(id)))
       if (page.length && start + page.length < ids.length) {
-        return { Items, LastEvaluatedKey: { [target.keyAttr]: { S: page[page.length - 1] } } }
+        const last = Items.at(-1)
+        return { Items, LastEvaluatedKey: Object.fromEntries(target.keys.map(name => [name, clone(last[name])])) }
       }
       return { Items }
     },
@@ -203,7 +207,7 @@ export function createFakeDb() {
       const steps = TransactItems.map(entry => {
         if (entry.Put) {
           const target = table(entry.Put.TableName)
-          const id = entry.Put.Item?.[target.keyAttr]?.S
+          const id = idOf(target, entry.Put.Item)
           return { kind: 'put', target, id, request: entry.Put }
         }
         if (entry.Update) {

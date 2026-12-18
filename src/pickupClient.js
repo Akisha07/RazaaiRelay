@@ -56,6 +56,86 @@ export function finishLogin() {
   return exchangePromise ??= exchange()
 }
 
+const DEFAULT_TIMEOUT_MS = 12000
+
+function combineAbortSignals(externalSignal, timeoutMs) {
+  if (!externalSignal && !(timeoutMs > 0)) {
+    return { signal: undefined, cleanup: () => {}, didTimeout: () => false }
+  }
+  const controller = new AbortController()
+  let timedOut = false
+  const onExternalAbort = () => controller.abort(externalSignal.reason)
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason)
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+    }
+  }
+  const timer = timeoutMs > 0
+    ? setTimeout(() => {
+      timedOut = true
+      controller.abort(new Error('Request timed out.'))
+    }, timeoutMs)
+    : null
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      if (timer !== null) clearTimeout(timer)
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort)
+    },
+    didTimeout: () => timedOut,
+  }
+}
+
+async function callJsonApi(url, { token, method, body, fetchImpl, signal, timeoutMs, fallbackError }) {
+  const { signal: combinedSignal, cleanup, didTimeout } = combineAbortSignals(signal, timeoutMs)
+  let response
+  try {
+    response = await fetchImpl(url, {
+      method,
+      headers: {
+        Authorization: 'Bearer ' + token,
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(combinedSignal ? { signal: combinedSignal } : {}),
+      redirect: 'error',
+    })
+  } catch (err) {
+    cleanup()
+    if (signal?.aborted && !didTimeout()) throw err
+    const error = new Error(didTimeout()
+      ? 'The request timed out before the server confirmed the outcome.'
+      : 'Network error reaching the service. The outcome could not be confirmed.')
+    error.uncertain = true
+    error.timedOut = didTimeout()
+    throw error
+  }
+  cleanup()
+
+  let data
+  try {
+    data = await response.json()
+  } catch {
+    const error = new Error(response.ok
+      ? 'Received an unreadable response from the service.'
+      : fallbackError + ' (status ' + response.status + ')')
+    error.status = response.status
+    error.uncertain = true
+    throw error
+  }
+
+  if (!response.ok) {
+    const error = new Error(data?.message || fallbackError)
+    error.status = response.status
+    error.data = data
+    error.uncertain = response.status >= 500
+    throw error
+  }
+  return data
+}
+
 // Send only the identities from the reviewed row. Never look up a newer offer
 // to retry an action that was prepared against an older one.
 export async function pickupRequest(token, task, action = 'claim', reason, fetchImpl = globalThis.fetch) {
@@ -71,19 +151,14 @@ export async function pickupRequest(token, task, action = 'claim', reason, fetch
     if (action === 'release') body.reason = reason
   }
   const path = task ? '/' + encodeURIComponent(task.taskId) + '/' + action : ''
-  const response = await fetchImpl((api || '') + '/pickups' + path, {
+  return callJsonApi((api || '') + '/pickups' + path, {
+    token,
     method: task ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + token, ...(body ? { 'content-type': 'application/json' } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    redirect: 'error',
+    body,
+    fetchImpl,
+    timeoutMs: fetchImpl === globalThis.fetch ? DEFAULT_TIMEOUT_MS : 0,
+    fallbackError: 'Pickup service unavailable.',
   })
-  const data = await response.json()
-  if (!response.ok) {
-    const error = new Error(data.message || 'Pickup service unavailable.')
-    error.status = response.status
-    throw error
-  }
-  return data
 }
 
 // Coordinator routes. The backend decides the role from the signed token; the
@@ -95,22 +170,31 @@ export async function missionRequest(
   method = path || body ? 'POST' : 'GET',
   fetchImpl = globalThis.fetch,
 ) {
-  const response = await fetchImpl((api || '') + '/missions' + path, {
+  return callJsonApi((api || '') + '/missions' + path, {
+    token,
     method,
-    headers: {
-      Authorization: 'Bearer ' + token,
-      ...(body ? { 'content-type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-    redirect: 'error',
+    body,
+    fetchImpl,
+    timeoutMs: fetchImpl === globalThis.fetch ? DEFAULT_TIMEOUT_MS : 0,
+    fallbackError: 'Mission service unavailable.',
   })
-  const data = await response.json()
-  if (!response.ok) {
-    const error = new Error(data.message || 'Mission service unavailable.')
-    error.status = response.status
-    throw error
-  }
-  return data
+}
+
+export async function reliefRequest(
+  token,
+  { siteId, body, signal, fetchImpl = globalThis.fetch, timeoutMs } = {},
+) {
+  const query = siteId ? '?siteId=' + encodeURIComponent(siteId) : ''
+  const effectiveTimeout = timeoutMs ?? (fetchImpl === globalThis.fetch ? DEFAULT_TIMEOUT_MS : 0)
+  return callJsonApi((api || '') + '/requests' + query, {
+    token,
+    method: body !== undefined ? 'POST' : 'GET',
+    body,
+    signal,
+    fetchImpl,
+    timeoutMs: effectiveTimeout,
+    fallbackError: 'Relief request service unavailable.',
+  })
 }
 
 // Only an explicit coordinator denial followed by a successful pickup read

@@ -1,3 +1,4 @@
+import { intake, readIntake, mergedCatalog } from './intake.mjs'
 import { loadConfiguredPlaces, resolvePlaces } from './places.mjs'
 import { checkArrival, evidenceView } from './arrival.mjs'
 import { destinationWrites, labelCode, missionGuard } from './handoff.mjs'
@@ -266,7 +267,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
     // claimed and picked up always sum to the point's total.
     function inventoryView(rows) {
       const blankets = group => group.reduce((sum, row) => sum + row.task.blankets, 0)
-      return points.filter(point => !point.cityId || rows.some(r => r.task.pointId === point.id)).map(point => {
+      return points.filter(point => !point.cityId || point.fieldPin || rows.some(r => r.task.pointId === point.id)).map(point => {
         const atPoint = rows.filter(row => row.task.pointId === point.id)
         const phase = row => row.item.missionState?.S
         return {
@@ -369,7 +370,15 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       return reply(401, { message: 'Volunteer sign-in required.' })
     }
     const subject = claims.sub
-    const configured = reliefTable ? await loadConfiguredPlaces(db, reliefTable) : null
+    let configured, current
+    try {
+      if (reliefTable) {
+        current = await readIntake(db, reliefTable)
+        configured = mergedCatalog(await loadConfiguredPlaces(db, reliefTable), current)
+      }
+    } catch {
+      return reply(503, { message: 'Location catalog unavailable. Refresh before continuing.' })
+    }
     const catalog = resolvePlaces(configured, Boolean(reliefTable))
     const hasConfiguredPlaces = catalog.extraSites.length > 0 || catalog.extraPoints.length > 0
     const placesPayload = hasConfiguredPlaces
@@ -418,6 +427,15 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
 
     const requestRoute = event.routeKey === 'GET /requests' || event.routeKey === 'POST /requests'
     try {
+      if (['POST /places', 'POST /stock'].includes(event.routeKey)) {
+        const denied = requireCoordinator(reliefTable)
+        if (denied) return denied
+        const { value, error } = jsonBody(event)
+        if (error) return reply(400, { message: error })
+        const result = await intake({ db, reliefTable, table, current, catalog, subject, body: value,
+          stock: event.routeKey === 'POST /stock' })
+        return reply(result.status ?? 200, result)
+      }
       if (event.routeKey === 'GET /field' || event.routeKey === 'POST /field') {
         if (!reliefTable) return reply(503, { message: 'Field storage unavailable.' })
         if (event.routeKey === 'GET /field') {

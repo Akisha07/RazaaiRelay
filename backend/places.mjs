@@ -45,7 +45,7 @@ export function normalizeConfiguredPlaces(raw) {
       const areaName = s.areaName.trim()
       const cityName = VALID_CITIES[s.cityId]
       return {
-        id: s.id,
+        id: s.id, ...(s.fieldPin && { fieldPin: true, description: s.description }),
         areaName,
         cityId: s.cityId,
         cityName,
@@ -63,7 +63,7 @@ export function normalizeConfiguredPlaces(raw) {
       const area = String(p.area || p.areaName).trim()
       const cityName = VALID_CITIES[p.cityId]
       return {
-        id: p.id,
+        id: p.id, ...(p.fieldPin && { fieldPin: true, description: p.description }),
         area,
         cityId: p.cityId,
         latitude: Number(p.latitude),
@@ -118,10 +118,6 @@ export function resolvePlaces(configured, withRegional = true) {
 
 export async function loadConfiguredPlaces(db, reliefTable) {
   if (!db || !reliefTable) return null
-  try {
-    const res = await db.getItem({ TableName: reliefTable, Key: PLACES_CONFIG_KEY, ConsistentRead: true })
-    return res?.Item?.data?.S ? JSON.parse(res.Item.data.S) : null
-  } catch {
-    return null
-  }
+  const res = await db.getItem({ TableName: reliefTable, Key: PLACES_CONFIG_KEY, ConsistentRead: true })
+  return res?.Item ? JSON.parse(res.Item.data.S) : null
 }

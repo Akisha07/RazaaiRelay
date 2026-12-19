@@ -23,6 +23,11 @@ const COORDINATE_SOURCE = {
   hub: 'Fictional collection hub placed near a real industrial district; approximate to about 1 km; not a real facility, operator or NGO.',
 }
 
+
+export function directionsUrl(place) {
+  const coords = coordinate(place)
+  return coords ? 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(coords.join(',')) : null
+}
 const CITY_DATA = [
   ['delhi', 'Delhi', 'Delhi (NCT)', 'DL', 28.6139, 77.2090],
   ['mumbai', 'Mumbai', 'Maharashtra', 'MH', 19.0760, 72.8777],

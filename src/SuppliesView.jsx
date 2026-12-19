@@ -2,7 +2,7 @@ import { bagCode } from './drift'
 import { useState } from 'react'
 import { Icon } from './Art'
 import {
-  mapsUrl,
+  directionsUrl,
   CITIES,
   COLLECTION_POINTS,
   getCollectionPoint,
@@ -202,7 +202,7 @@ export function SuppliesView({
                       <tr key={point.id}>
                         <td>
                           <b>{point.name}</b>
-                          <small>{mapsUrl(point) ? <a className="source-link" href={mapsUrl(point)} target="_blank" rel="noreferrer">Google Maps</a> : 'City not recorded'}</small>
+                          <small>{directionsUrl(point) ? <a className="source-link" href={directionsUrl(point)} target="_blank" rel="noreferrer">Google Maps</a> : 'City not recorded'}</small>
                         </td>
                         <td data-label="Free"><button type="button" className="table-num-btn" onClick={() => setActiveDrillKey('free')}>{counts.free}</button></td>
                         <td data-label="Reserved"><button type="button" className="table-num-btn" onClick={() => setActiveDrillKey('reserved')}>{counts.reserved}</button></td>

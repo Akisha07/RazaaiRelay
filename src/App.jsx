@@ -1,4 +1,6 @@
+import { Intake } from './Intake'
 import {
+  resumeSession,
   configured,
   configuredRedirect,
   consumeSwitchAccountIntent,
@@ -16,7 +18,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fetchWeather } from './weather'
 import { takeSelection } from './draftRecovery'
 import { bagCode, flagEarlierCounts } from './drift'
-import { CITY_WEATHER_LOCATIONS, RELIEF_SITES, PUBLIC_LISTING_REFERENCES, getReliefSite, mapsUrl } from './geography'
+import { CITY_WEATHER_LOCATIONS, RELIEF_SITES, PUBLIC_LISTING_REFERENCES, getReliefSite, directionsUrl } from './geography'
 import {
   buildCreateRequestPayload,
   buildLinkedMissionPayload,
@@ -130,7 +132,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       result => { if (generation === fieldGeneration.current) setField({ ...result, status: 'ready' }) },
       error => {
         if (controller.signal.aborted || generation !== fieldGeneration.current) return
-        if ([401, 403].includes(error.status)) return session.onExpired(error.status)
+        if (error.status === 401) return session.onExpired(error.status)
         setField({ status: 'error', observations: [], events: [] })
       },
     )
@@ -138,7 +140,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       res => { if (generation === fieldGeneration.current) setAwsRequestsState({ status: 'ready', items: res.requests ?? [] }) },
       error => {
         if (controller.signal.aborted) return
-        if ([401, 403].includes(error.status)) {
+        if (error.status === 401) {
           session.onExpired(error.status)
           return
         }
@@ -165,12 +167,16 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
     let nextData = liveAwsData
     let nextRequests = awsRequestsState.items
     for (const res of [missionsRes, requestsRes, fieldRes]) {
-      if (res.status === 'rejected' && [401, 403].includes(res.reason?.status)) {
+      if (res.status === 'rejected' && res.reason?.status === 401) {
         session.onExpired(res.reason.status)
         return { expired: true, data: nextData, requests: nextRequests }
       }
     }
 
+    if (missionsRes.status === 'rejected') {
+      setAwsMessageWarn(true)
+      setAwsMessage('Refresh failed. Check missions before repeating a save. ' + missionsRes.reason.message)
+    }
     if (missionsRes.status === 'fulfilled') {
       nextData = missionsRes.value
       setLiveAwsData(nextData)
@@ -212,7 +218,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
           : 'relief request created and saved to DynamoDB.',
       }
     } catch (error) {
-      if ([401, 403].includes(error.status)) {
+      if (error.status === 401) {
         session.onExpired(error.status)
         return null
       }
@@ -228,7 +234,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
             return { ok: true, message: 'Verified: request was persisted.' }
           }
         } catch (checkError) {
-          if ([401, 403].includes(checkError.status)) {
+          if (checkError.status === 401) {
             session.onExpired(checkError.status)
             return null
           }
@@ -255,7 +261,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       await syncLiveAws()
       return { ok: true, message: 'Draft mission created. Approve it to release volunteer pickups.' }
     } catch (error) {
-      if ([401, 403].includes(error.status)) {
+      if (error.status === 401) {
         session.onExpired(error.status)
         return null
       }
@@ -284,7 +290,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       await write()
       setAwsMessage(successText)
     } catch (error) {
-      if ([401, 403].includes(error.status)) {
+      if (error.status === 401) {
         session.onExpired(error.status)
         return
       }
@@ -370,7 +376,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
 
           <div className="topbar-actions">
             <span className={isAwsMode ? 'pill' : 'pill neutral-pill'}>
-              {isAwsMode ? 'TEAM' : 'DEMO DATA'}
+              {isAwsMode ? session.fixture ? 'LOCAL TEST' : 'LIVE AWS' : 'OFFLINE SAMPLE'}
             </span>
             <div className="account-menu-wrap">
               <button
@@ -422,11 +428,11 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
           <span>
             {isAwsMode ? (
               <>
-                <b>DEMO · Fictional sites.</b> {field.status === 'ready' ? 'Team records are shared.' : 'Field reports pending or unavailable.'} Forecast estimates from <a href="https://open-meteo.com/en/docs" target="_blank" rel="noreferrer">Open-Meteo</a>.
+                <b>{session.fixture ? 'In-memory rehearsal' : 'Shared AWS workspace'} · Simulated demand and stock.</b> {field.status === 'ready' ? 'Team records are shared.' : 'Field reports pending or unavailable.'} Forecast estimates from <a href="https://open-meteo.com/en/docs" target="_blank" rel="noreferrer">Open-Meteo</a>.
               </>
             ) : (
               <>
-                <b>DEMO DATA:</b> Sites, collection points, requests, observations, and demo stock are offline fictional data. Weather comes from <a href="https://open-meteo.com/en/docs" target="_blank" rel="noreferrer">Open-Meteo</a>.
+                <b>Offline sample · No AWS writes.</b> Sites, collection points, requests, observations, and demo stock are offline fictional data. Weather comes from <a href="https://open-meteo.com/en/docs" target="_blank" rel="noreferrer">Open-Meteo</a>.
               </>
             )}
           </span>
@@ -454,11 +460,11 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
                     </div>
                     <span className="pill cobalt">{stage || 'Recorded'}</span>
                   </div>
-                  <p>Collection point: <b>{matchedPoint?.name ?? matchedOption.pointId}</b>{mapsUrl(matchedPoint) ? <> · <a className="source-link" href={mapsUrl(matchedPoint)} target="_blank" rel="noreferrer">Hub directions</a></> : null}</p>
+                  <p>Collection point: <b>{matchedPoint?.name ?? matchedOption.pointId}</b>{directionsUrl(matchedPoint) ? <> · <a className="source-link" href={directionsUrl(matchedPoint)} target="_blank" rel="noreferrer">Hub directions</a></> : null}</p>
                   {previousDestination && previousDestination !== matchedMission?.destination && (
                     <p className="notice">Previous destination (cancelled mission): <b>{previousDestination}</b></p>
                   )}
-                  <p>Current authorised destination: <b>{matchedMission?.destination ?? 'Unassigned at collection point'}</b>{matchedSite && mapsUrl(matchedSite) ? <> · <a className="source-link" href={mapsUrl(matchedSite)} target="_blank" rel="noreferrer">Site directions</a></> : null}</p>
+                  <p>Current authorised destination: <b>{matchedMission?.destination ?? 'Unassigned at collection point'}</b>{matchedSite && directionsUrl(matchedSite) ? <> · <a className="source-link" href={directionsUrl(matchedSite)} target="_blank" rel="noreferrer">Site directions</a></> : null}</p>
 
                   <div className="row wrap-actions">
                     <button type="button" className="secondary compact-btn" onClick={() => setTab('Missions')}>Open Missions</button>
@@ -478,6 +484,8 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
         {isAwsMode && tab === 'Sites' && field.status === 'error' && <p role="alert" className="notice warning">Could not confirm field records or custody. Refresh records before revising a plan.</p>}
         {isAwsMode && tab === 'Sites' && awsMessage && <p className={'notice' + (awsMessageWarn ? ' warning' : '')} role="status">{awsMessage}</p>}
         {tab === 'Sites' && !selectedSiteId && (
+          <>
+          {isAwsMode && <Intake session={session} data={liveAwsData} refresh={syncLiveAws} openSite={setSelectedSiteId} />}
           <SitesView
             mode={isAwsMode ? 'aws' : 'demo'}
             demoState={siteState}
@@ -493,7 +501,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
             awsRequestsStatus={awsRequestsState.status}
             awsBusy={awsBusy}
             onRefreshAws={() => handleRefreshAws()}
-          />
+          /></>
         )}
 
         {session?.review && selectedSiteId === session.review.siteId && tab === 'Sites' &&
@@ -586,7 +594,7 @@ export function VolunteerShell({ session }) {
             <span className="brand-sub">Volunteer Tasks</span>
           </div>
           <div className="topbar-actions">
-            <span className="pill">TEAM</span>
+            <span className="pill">{session.fixture ? 'LOCAL TEST' : 'LIVE AWS'} · Simulation</span>
             <div className="account-menu-wrap">
               <button type="button" className="account-chip-btn" onClick={() => setVolunteerMenuOpen(o => !o)}>
                 <span className="status-dot" />
@@ -653,28 +661,44 @@ export default function App() {
     return () => { active = false }
   }, [])
 
-  function onExpired(status) {
-    setSession(null)
-    setError((status === 403 ? 'Your account no longer has access to this action.' : 'Your session expired or is no longer valid.') +
-      ' Sign in again and check the latest records before repeating an action. A previous save may have succeeded.')
-    window.scrollTo(0, 0)
+  function onExpired() {
+    setError('Session expired. Sign in with the same account to keep this form. Review records before repeating a save.')
   }
+
+  const [resuming, setResuming] = useState(false)
+  async function resume() {
+    setResuming(true)
+    try {
+      await resumeSession()
+      setError('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setResuming(false)
+    }
+  }
+  const recovery = session && error && <div className="resume" role="alertdialog" aria-label="Resume workspace">
+    <section className="card panel"><p>{error}</p>
+      <button disabled={resuming} onClick={resume}>{resuming ? 'Waiting for sign-in…' : 'Resume sign-in'}</button>
+      <button className="secondary" onClick={signOut}>Sign out</button>
+    </section>
+  </div>
 
   function handleSignIn() {
     signIn().catch(() => setError('Allow session storage in your browser to sign in.'))
   }
 
-  if (session?.role === 'Volunteer') return <VolunteerShell session={{ ...session, onExpired }} />
+  if (session?.role === 'Volunteer') return <>{recovery}<VolunteerShell session={{ ...session, onExpired }} /></>
 
   if (session || demoPreview) {
     return (
-      <CoordinatorShell
+      <>{recovery}<CoordinatorShell
         session={session && { ...session, onExpired }}
         onExitPreview={() => setDemoPreview(false)}
         onResetDemo={() => setDemoState(createInitialDemoState(Date.now()))}
         demoState={demoState}
         setDemoState={setDemoState}
-      />
+      /></>
     )
   }
 
@@ -694,9 +718,7 @@ export default function App() {
             <button type="button" className="secondary compact-btn" onClick={() => setAboutOpen(true)}>
               About demo &amp; sources
             </button>
-            {configured && (
-              <button type="button" onClick={handleSignIn}>Team sign-in</button>
-            )}
+
           </div>
         </div>
       </header>
@@ -718,7 +740,7 @@ export default function App() {
                     </button>
                   )}
                   <button type="button" className="secondary hero-alt-btn" onClick={() => setDemoPreview(true)}>
-                    Open Offline Demo Workspace
+                    Offline sample · No AWS writes
                   </button>
                 </div>
               )}
@@ -729,36 +751,7 @@ export default function App() {
         {loading ? (
           <div className="card panel"><p role="status">Checking sign-in and loading workspace…</p></div>
         ) : (
-          <section className="welcome card">
-            <div className="welcome-primary">
-              <span className="tile tone0"><Icon name="lock" size={20} /></span>
-              <h2>Team sign-in</h2>
-              <p>
-                Sign in with your coordinator account to access relief requests, inventory, and mission approvals. Use a volunteer account to report needs or carry bags.
-              </p>
-              {configured ? (
-                <button type="button" onClick={handleSignIn}>
-                  Sign in with team account <Icon name="arrowRight" size={16} />
-                </button>
-              ) : (
-                <p className="notice warning">
-                  Team sign-in expects configured origin <code>{configuredRedirect}</code>.
-                </p>
-              )}
-
-            </div>
-
-            <div className="welcome-secondary">
-              <span className="tile tone1"><Icon name="mapPin" size={20} /></span>
-              <h2>Explore Offline Browser Demo</h2>
-              <p>
-                Explore Sites, Site detail, Supplies, and Missions using local fictional seed data without signing in.
-              </p>
-              <button type="button" className="secondary" onClick={() => setDemoPreview(true)}>
-                Open Offline Demo Workspace
-              </button>
-            </div>
-          </section>
+          !configured && <p className="notice warning">Team sign-in expects configured origin <code>{configuredRedirect}</code>.</p>
         )}
       </main>
 

@@ -4,7 +4,7 @@ import { rememberSelection } from './draftRecovery'
 import { useEffect, useState } from 'react'
 import { Icon } from './Art'
 import { SiteMap } from './SiteMap'
-import { getCollectionPoint, getReliefSite, mapsUrl, straightLineKm } from './geography'
+import { getCollectionPoint, getReliefSite, collectionPointsInCity, directionsUrl as mapsUrl, straightLineKm } from './geography'
 import { forecastForPlace, overnightMinimumForPlace } from './forecast'
 import { formatIstTimestamp } from './weather'
 import {
@@ -335,12 +335,12 @@ export function SiteDetailView({
         <div>
           <h2>{site.displayName}</h2>
           <a className="source-link" href={mapsUrl(site)} target="_blank" rel="noreferrer">Open site in Google Maps</a>
-          <p>{site.area}, {site.city} ({site.state}) · Approx coordinates {site.approxLatitude.toFixed(2)}° N, {site.approxLongitude.toFixed(2)}° E (neighbourhood level)</p>
+          <p>{site.area}, {site.city} ({site.state}) · {extraSites.some(s => s.id === site.id) ? 'Selected pin' : 'Approximate legacy pin'} · {site.latitude.toFixed(6)}, {site.longitude.toFixed(6)} {extraSites.find(s => s.id === site.id)?.description}</p>
         </div>
         {feedback && <p className="notice" role="status">{feedback}</p>}
       </section>
 
-      {isAwsMode && <SiteMap site={site} groups={awsFreeGrouped} />}
+      {isAwsMode && <SiteMap site={site} points={collectionPointsInCity(site.cityId, liveAwsData?.places?.points)} />}
       {/* SECTION 1: SITUATION */}
       <section className="card panel" aria-labelledby="section-situation">
         <div className="row section-title">
@@ -660,7 +660,7 @@ export function SiteDetailView({
               <div className="phase1-stack">
                 <div className="situation-grid">
                   <div className="situation-stat">
-                    <small>Needed</small>
+                    <small>Total need</small>
                     <b>{awsRequest.requestedQuantity}</b>
                   </div>
                   <div className="situation-stat">
@@ -668,14 +668,15 @@ export function SiteDetailView({
                     <b>{awsRequest.activeCoverageQuantity} covered · {awsRequest.deliveredQuantity} delivered</b>
                   </div>
                   <div className="situation-stat">
-                    <small>Remaining uncovered</small>
+                    <small>Remaining unmet need</small>
                     <b className={awsRequest.uncoveredQuantity > 0 ? 'shortage-badge' : 'covered-badge'}>
                       {awsRequest.uncoveredQuantity} uncovered
                     </b>
                   </div>
                   <div className="situation-stat">
-                    <small>Request status</small>
-                    <span className="pill cobalt">Open</span>
+                    <small>Free city stock · shared</small>
+                    <b>{totalAwsFree} blankets</b>
+                    <small>Whole bags only · {awsRequest.status}</small>
                     <small>{formatEvidenceStatus(awsRequest.evidenceStatus)}</small>
                   </div>
                 </div>

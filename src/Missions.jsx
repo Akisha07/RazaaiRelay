@@ -1,4 +1,4 @@
-import { PackageLabels } from './PackageLabels'
+import { PackageLabels, MissionLabel } from './PackageLabels'
 import { arrivalLabel } from './operations'
 import { bagCode } from './drift'
 import { useState } from 'react'
@@ -154,7 +154,8 @@ export function Missions({
                           <div className="parcel" key={task.taskId}>
                             <div className="custody-detail">
                               <b>Bag {bagCode(task.bundleId)} · {pointArea(task.pointId)} · {task.blankets} blankets</b>
-                              <small>To {mission.destination} · {task.owner ? 'Volunteer' : 'Unclaimed'}</small>
+                              {!cancelled && <MissionLabel task={task} point={pointArea(task.pointId)} mission={mission} />}
+                              <small>{draft ? 'Proposed destination' : 'To'} {mission.destination} · {task.owner ? 'Volunteer' : 'Unclaimed'}</small>
                               {task.owner && <small>Claimed by volunteer · {task.claimedAt ? formatIstTimestamp(new Date(task.claimedAt)) : 'Time unavailable'}</small>}
                               <small>Last bag update · {lastUpdate(task)}</small>
                               {task.pickedUpAt && <small>{task.collectionMethod === 'QR_SCANNED' ? 'Bag QR scanned' : task.collectionMethod === 'MANUAL_ID' ? 'Bag ID entered manually' : 'Earlier pickup'} · Collection reported · {formatIstTimestamp(new Date(task.pickedUpAt))}</small>}

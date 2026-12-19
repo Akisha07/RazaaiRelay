@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 
-export function SiteMap({ site, groups }) {
+export function SiteMap({ site, points }) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState(false)
   const target = useRef(null)
   // Only rebuild when marker data changes, not on each clock tick.
-  const markers = JSON.stringify([site, ...groups.filter(g => g.km !== null).map(g => g.point)]
+  const markers = JSON.stringify([site, ...points]
     .map(p => [p.latitude, p.longitude, p.name]))
   useEffect(() => {
     if (!open) return
@@ -32,10 +32,11 @@ export function SiteMap({ site, groups }) {
   }, [open, markers])
   return <section className="card panel">
     <button className="secondary" aria-expanded={open} onClick={() => { setError(false); setOpen(!open) }}>
-      {open ? 'Hide map' : 'Map of site and available bags'}
+      {open ? 'Hide map' : 'Map of site and collection points'}
     </button>
     {open && <>
-      <p>Blue marks the relief site. Green marks collection points with free bags in this city. Locations are approximate.</p>
+      <p><b style={{color:'#2845be'}}>● Relief site</b> · <b style={{color:'#08735b'}}>● Collection points ({points.length})</b></p>
+      <p>All city hubs, including empty ones. Legacy pins are approximate. Custom locations use selected coordinates.</p>
       <div ref={target} style={{ height: 300, isolation: 'isolate' }} />
       {error && <small>Map unavailable or incomplete. Use the Google Maps links.</small>}
     </>}

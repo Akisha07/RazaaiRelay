@@ -71,22 +71,98 @@ export function scannedBundle() {
   return /^#bundle=([a-zA-Z0-9_-]{1,64})$/.exec(window.location.hash)?.[1] ?? ''
 }
 
-export async function signIn() {
+// Keep both credentials in memory. The initial token is a stable handle for
+// mounted React forms, even when several reads renew concurrently.
+let auth
+function claims(token) {
+  try {
+    const segment = token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')
+    return JSON.parse(atob(segment))
+  } catch { return {} }
+}
+
+async function grant(fields) {
+  const response = await fetch(login + '/oauth2/token', {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
+    body: new URLSearchParams({ ...fields, client_id: client }),
+  })
+  if (!response.ok) {
+    if (response.status >= 500 || response.status === 429) throw Error('Sign-in service unavailable. Try again.')
+    throw Object.assign(Error('Sign in again to continue.'), { status: 401 })
+  }
+  const body = await response.json()
+  if (!body.access_token) throw Object.assign(Error('Sign in again to continue.'), { status: 401 })
+  return body
+}
+
+function install(body, previous) {
+  const token = body.access_token
+  const identity = claims(token)
+  if (previous && (!identity.sub || identity.sub !== claims(previous.token).sub ||
+      identity.client_id !== client || identity.token_use !== 'access')) {
+    throw Object.assign(Error('Use the same team account to resume.'), { status: 401 })
+  }
+  auth = { handle: previous?.handle ?? token, token, refresh: body.refresh_token ?? previous?.refresh,
+    expiry: identity.exp * 1000 || Date.now() + (body.expires_in || 900) * 1000 }
+}
+
+async function renew(session) {
+  if (!session.refresh) throw Object.assign(Error('Sign in again.'), { status: 401 })
+  session.pending ??= grant({ grant_type: 'refresh_token', refresh_token: session.refresh })
+    .then(body => { if (auth === session) install(body, session) })
+    .finally(() => { delete session.pending })
+  await session.pending
+}
+
+// The new tab returns only a one-use authorization code. The original tab
+// retains the PKCE verifier and the mounted form, never a queued action.
+export async function resumeSession() {
+  const popup = window.open('about:blank', '_blank')
+  if (!popup) throw Error('Allow a sign-in tab to resume this workspace.')
+  const previous = auth
+  const { url, state, verifier } = await authorization('resume-')
+  const channel = new BroadcastChannel(state)
+  try {
+    const code = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('Sign-in timed out. Try again.')), 180000)
+      channel.onmessage = event => {
+        clearTimeout(timer)
+        if (event.data?.state === state && event.data.code) resolve(event.data.code)
+        else reject(Error('Sign-in cancelled.'))
+      }
+      popup.location.replace(url)
+    })
+    const body = await grant({ grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: verifier })
+    if (!previous || auth !== previous) throw Error('Session changed. Check your workspace.')
+    install(body, previous)
+  } finally {
+    channel.close()
+    popup.close()
+  }
+}
+
+async function authorization(prefix = '') {
   if (!redirectConfig.valid || !redirect) {
     throw new Error('OAuth redirect is not configured for this origin.')
   }
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
-  const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
+  const state = prefix + base64url(crypto.getRandomValues(new Uint8Array(32)))
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  sessionStorage.setItem(key, JSON.stringify({ state, verifier, bag: scannedLabel(), bundle: scannedBundle() }))
   const params = new URLSearchParams({
     response_type: 'code', scope: 'openid', client_id: client, redirect_uri: redirect,
     state, code_challenge: base64url(new Uint8Array(digest)), code_challenge_method: 'S256',
   })
-  window.location.assign(login + '/oauth2/authorize?' + params)
+  return { url: login + '/oauth2/authorize?' + params, state, verifier }
+}
+
+export async function signIn() {
+  const { url, state, verifier } = await authorization()
+  sessionStorage.setItem(key, JSON.stringify({ state, verifier, bag: scannedLabel(), bundle: scannedBundle() }))
+  window.location.assign(url)
 }
 
 export function signOut() {
+  auth = null
   if (!redirect) return
   try {
     sessionStorage.removeItem(switchKey)
@@ -97,6 +173,7 @@ export function signOut() {
 }
 
 export function switchAccount() {
+  auth = null
   if (!redirect) return
   try {
     sessionStorage.setItem(switchKey, '1')
@@ -139,20 +216,22 @@ async function exchange() {
   if (!redirectConfig.valid || !redirect) {
     throw new Error('OAuth redirect is not configured for this origin.')
   }
+  const state = params.get('state')
+  if (/^resume-[A-Za-z0-9_-]{43}$/.test(state)) {
+    const channel = new BroadcastChannel(state)
+    channel.postMessage({ state, code: params.get('code') })
+    channel.close()
+    window.close()
+    return null
+  }
   const saved = JSON.parse(sessionStorage.getItem(key) || 'null')
   sessionStorage.removeItem(key)
   if (!saved?.state || saved.state !== params.get('state') || !params.get('code')) {
     throw new Error('Sign-in could not be verified. Please try again.')
   }
-  const response = await fetch(login + '/oauth2/token', {
-    method: 'POST',
-    body: new URLSearchParams({
-      grant_type: 'authorization_code', code: params.get('code'), client_id: client,
-      redirect_uri: redirect, code_verifier: saved.verifier,
-    }),
-  })
-  const body = await response.json()
-  if (!response.ok || !body.access_token) throw new Error('Sign-in expired. Please sign in again.')
+  const body = await grant({ grant_type: 'authorization_code', code: params.get('code'),
+    redirect_uri: redirect, code_verifier: saved.verifier })
+  install(body)
   // Restore only a validated public hint after PKCE and state checks.
   if (/^[a-zA-Z0-9_-]{1,64}$/.test(saved.bundle || '')) window.history.replaceState(null, '', redirectConfig.pathname + '#bundle=' + saved.bundle)
   else if (/^[A-F0-9]{8}$/.test(saved.bag)) window.history.replaceState(null, '', redirectConfig.pathname + '#bag=' + saved.bag)
@@ -198,6 +277,26 @@ function combineAbortSignals(externalSignal, timeoutMs) {
 }
 
 async function callJsonApi(url, { token, method, body, fetchImpl, signal, timeoutMs, fallbackError }) {
+  if (!auth || auth.handle !== token) return sendJson(url, { token, method, body, fetchImpl, signal, timeoutMs, fallbackError })
+  if (Date.now() + 60000 >= auth.expiry) await renew(auth)
+  const session = auth
+  const send = () => sendJson(url, { token: auth.token, method, body, fetchImpl, signal, timeoutMs, fallbackError })
+  try {
+    return await send()
+  } catch (error) {
+    if (error.status !== 401) throw error
+    if (session === auth) await renew(session)
+    if (method === 'GET') return send()
+    throw Object.assign(Error('Session renewed. Check current records before submitting again.'), { renewed: true })
+  }
+}
+
+export function saveIntake(token, stock, body) {
+  return callJsonApi(api + (stock ? '/stock' : '/places'), { token, method: 'POST', body,
+    fetchImpl: globalThis.fetch, timeoutMs: DEFAULT_TIMEOUT_MS, fallbackError: 'Unable to save. Refresh and check records.' })
+}
+
+async function sendJson(url, { token, method, body, fetchImpl, signal, timeoutMs, fallbackError }) {
   const { signal: combinedSignal, cleanup, didTimeout } = combineAbortSignals(signal, timeoutMs)
   let response
   try {
@@ -236,7 +335,8 @@ async function callJsonApi(url, { token, method, body, fetchImpl, signal, timeou
   }
 
   if (!response.ok) {
-    const error = new Error(data?.message || fallbackError)
+    const error = new Error(response.status === 403 ? 'Access denied for this action. Your session is still open.'
+      : data?.message || fallbackError)
     error.status = response.status
     error.data = data
     error.uncertain = response.status >= 500

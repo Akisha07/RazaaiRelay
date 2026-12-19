@@ -92,3 +92,96 @@ test('QR routing hint survives PKCE but cannot submit a handoff or change the re
   location.hash = '#bag=FEDCBA98&deliver=true'
   assert.equal(client.scannedLabel(), '')
 })
+
+
+async function authenticated(t, expiry, refreshStatus = 200) {
+  const { location, params } = await start(t)
+  location.search = new URLSearchParams({ code: 'example', state: params.get('state') })
+  const jwt = exp => 'header.' + btoa(JSON.stringify({ client_id: env.VITE_PICKUP_CLIENT, sub: 'coord', token_use: 'access', exp })) + '.sig'
+  const initial = jwt(expiry)
+  const renewed = jwt(Date.now() / 1000 + 900)
+  let refreshes = 0
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, login + '/oauth2/token')
+    if (options.body.get('grant_type') === 'authorization_code') return Response.json({ access_token: initial, refresh_token: 'memory' })
+    assert.equal(options.body.get('refresh_token'), 'memory')
+    refreshes++
+    return Response.json({ access_token: renewed }, { status: refreshStatus })
+  })
+  const api = await loadPage()
+  const token = await api.finishLogin()
+  return { api, token, renewed, count: () => refreshes }
+}
+
+test('approval and cancellation renew once before sending, unrelated denials never renew', async t => {
+  const { api, token, renewed, count } = await authenticated(t, 1)
+  const writes = []
+  const send = async (url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer ' + renewed)
+    writes.push(url)
+    return Response.json({ ok: true })
+  }
+  await Promise.all(['approve', 'cancel'].map(action => api.missionRequest(token, '/id/' + action, undefined, 'POST', send)))
+  assert.equal(count(), 1)
+  assert.equal(writes.length, 2)
+  for (const status of [400,403,409,503]) {
+    await assert.rejects(api.missionRequest(token, '/id/cancel', undefined, 'POST', async () =>
+      Response.json({ message: 'rejected' }, { status })), { status })
+  }
+  assert.equal(count(), 1)
+})
+
+test('unexpected 401 refreshes but never replays an approval POST', async t => {
+  const { api, token, count } = await authenticated(t, Date.now() / 1000 + 600)
+  let attempts = 0
+  await assert.rejects(api.missionRequest(token, '/id/approve', undefined, 'POST', async () => {
+    attempts++
+    return Response.json({}, { status: 401 })
+  }), /Session renewed/)
+  assert.equal(attempts, 1)
+  assert.equal(count(), 1)
+})
+
+test('failed refresh requires reauthentication before a cancellation can be sent', async t => {
+  const { api, token } = await authenticated(t, 1, 400)
+  await assert.rejects(api.missionRequest(token, '/id/cancel', undefined, 'POST', assert.fail), { status: 401 })
+})
+
+
+test('interactive PKCE recovery rejects another subject and resumes the same mounted handle', async t => {
+  const { api, token, renewed } = await authenticated(t, 1, 400)
+  let responseToken = 'header.' + btoa(JSON.stringify({ sub: 'other', client_id: env.VITE_PICKUP_CLIENT, token_use: 'access' })) + '.sig'
+  const verifiers = []
+  globalThis.fetch.mock.mockImplementation(async (url, { body }) => {
+    assert.equal(url, login + '/oauth2/token')
+    assert.equal(body.get('code'), 'callback')
+    verifiers.push(body.get('code_verifier'))
+    return Response.json({ access_token: responseToken, refresh_token: 'new' })
+  })
+  const states = []
+  window.open = () => ({ close() {}, location: { replace(url) {
+    const state = new URL(url).searchParams.get('state')
+    states.push(state)
+    const channel = new BroadcastChannel(state)
+    channel.postMessage({ state, code: 'callback' })
+    channel.close()
+  } } })
+  await assert.rejects(api.resumeSession(), /same team account/)
+  responseToken = renewed
+  await api.resumeSession()
+  assert.notEqual(states[0], states[1])
+  assert.notEqual(verifiers[0], verifiers[1])
+  await api.missionRequest(token, '', undefined, 'GET', async (_, opts) => {
+    assert.equal(opts.headers.Authorization, 'Bearer ' + renewed)
+    return Response.json({})
+  })
+})
+
+test('a 401 on a read permits one authenticated GET retry', async t => {
+  const { api, token, count } = await authenticated(t, Date.now() / 1000 + 600)
+  let reads = 0
+  await api.missionRequest(token, '', undefined, 'GET', async () =>
+    Response.json({}, { status: ++reads === 1 ? 401 : 200 }))
+  assert.equal(reads, 2)
+  assert.equal(count(), 1)
+})

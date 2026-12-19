@@ -1,3 +1,19 @@
+.resume { position:fixed; inset:0; background:#102138cc; display:grid; place-items:center; z-index:9999; padding:20px }
+.resume section { max-width:450px }
+.intake { margin-bottom:16px }
+.intake fieldset, .intake label, .single-qr { display:grid; gap:8px; min-width:0; border:0; padding:0 }
+.intake fieldset { margin:16px 0 0; max-width:680px; gap:12px }
+.intake legend { font-size:1.15rem; font-weight:700; padding-bottom:8px }
+.intake .pins { display:grid; grid-template-columns:1fr 1fr; gap:10px }
+.intake :is(input, select) { min-width:0; width:100%; min-height:44px; font-size:16px }
+.single-qr { overflow-wrap:anywhere; justify-items:start; margin:8px 0 }
+.single-qr svg { width:148px; height:148px; max-width:100% }
+@media(max-width:600px) {
+  .parcel:has(.single-qr) { display:grid; grid-template-columns:minmax(0,1fr) }
+  .intake button, .single-qr button { white-space:normal; width:100%; min-height:44px }
+}
+@media screen { body > .single-print { display:none } }
+@media print { body:has(> .single-print) > :not(.single-print) { display:none !important } }
 .bag-label {
   margin: 18px auto;
   max-width: 178mm;

@@ -20,7 +20,7 @@ export function useOperations({ role, token, data: initial, onExpired }) {
           await write()
           notice = success
         } catch (error) {
-          if ([401, 403].includes(error.status)) throw error
+          if (error.status === 401) throw error
           if (action === 'arrive' && error.status === 422) {
             const { distance, accuracy, radius } = error.data ?? {}
             notice = 'Location check not accepted. ' + (Number.isFinite(distance)
@@ -39,7 +39,7 @@ export function useOperations({ role, token, data: initial, onExpired }) {
       setMessage(notice)
       return latest
     } catch (error) {
-      if ([401, 403].includes(error.status)) return onExpired(error.status)
+      if (error.status === 401) return onExpired(error.status)
       setStale(true)
       setMessage((notice ? notice + ' ' : '') + 'The list may be outdated. Refresh before continuing.')
     } finally {

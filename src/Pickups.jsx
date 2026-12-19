@@ -1,4 +1,4 @@
-import { CITY_WEATHER_LOCATIONS, RELIEF_SITES, getReliefSite, mapsUrl, straightLineKm } from './geography'
+import { CITY_WEATHER_LOCATIONS, RELIEF_SITES, getReliefSite, directionsUrl, straightLineKm } from './geography'
 import { getFreshness } from './reliefDomain'
 import { overnightMinimumForPlace } from './forecast'
 import { fetchWeather } from './weather'
@@ -109,17 +109,17 @@ export function Pickups({ session }) {
           <div>
             <small>Collect from</small>
             <b>{point?.name ?? 'Confirm with coordinator'}</b>
-            {mapsUrl(point) && <a className="source-link" href={mapsUrl(point)} target="_blank" rel="noreferrer">Pickup · Google Maps</a>}
+            {directionsUrl(point) && <a className="source-link" href={directionsUrl(point)} target="_blank" rel="noreferrer">Pickup · Google Maps</a>}
           </div>
           <div>
             <small>Deliver to</small>
             <b>{site ? site.displayName + ', ' + site.city : task.destination === 'park' ? 'Park' : task.destination || 'Destination site pending'}</b>
-            {mapsUrl(site) && <a className="source-link" href={mapsUrl(site)} target="_blank" rel="noreferrer">Destination · Google Maps</a>}
+            {directionsUrl(site) && <a className="source-link" href={directionsUrl(site)} target="_blank" rel="noreferrer">Destination · Google Maps</a>}
           </div>
         </div>
 
-        {(!mapsUrl(point) || !mapsUrl(site)) && <small>Map coordinates missing for {[
-          !mapsUrl(point) && 'collection', !mapsUrl(site) && 'destination',
+        {(!directionsUrl(point) || !directionsUrl(site)) && <small>Map coordinates missing for {[
+          !directionsUrl(point) && 'collection', !directionsUrl(site) && 'destination',
         ].filter(Boolean).join(' and ')}. Confirm directions with your coordinator.</small>}
         {!task.mine && (!task.assignmentId || !task.destination) && <p className="notice warning">
           Missing {!task.assignmentId ? 'current assignment' : 'destination'}. Ask your coordinator before claiming.
@@ -251,8 +251,8 @@ export function Pickups({ session }) {
               latitude: bundleTask.siteLatitude,
               longitude: bundleTask.siteLongitude,
             } : null)
-            const pickupLink = mapsUrl(scannedPoint)
-            const siteLink = bundleTask.destination && mapsUrl(scannedSite)
+            const pickupLink = directionsUrl(scannedPoint)
+            const siteLink = bundleTask.destination && directionsUrl(scannedSite)
             const showReassigned = Boolean(bundleTask.previousDestination && bundleTask.previousDestination !== bundleTask.destination)
             const actionable = Boolean(bundleTask.labelCode && (bundleTask.mine || (bundleTask.state === 'AVAILABLE' && bundleTask.missionState === 'APPROVED')))
             return (

@@ -105,10 +105,12 @@ test('Sahaya guide preserves user-facing identity, docked panel, grouped suggest
   assert.doesNotMatch(ui, /\bfetch\s*\(/)
   assert.ok(
     css.includes('position: fixed') &&
-      css.includes('#root:has(.ask-relay)') &&
-      css.includes('padding-right: 164px') &&
+      css.includes('#root:has(.sahaya-panel)') &&
+      css.includes('padding-right: 394px') &&
+      !css.includes('padding-right: 164px') &&
+      css.includes('@media (min-width: 960px)') &&
       css.includes('@media (max-width: 959px)'),
-    'fixed launcher clearance + mobile sheet',
+    'floating right-side launcher without closed gutter + docked panel + mobile sheet',
   )
   assert.ok(app.includes('<AskRelay key={sessionToken || session.role}') && pickups.includes('<AskRelay key={session.token || session.role}'))
   assert.match(aboutAndReadme, /no generative AI or Amazon Bedrock/i)

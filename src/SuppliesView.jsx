@@ -97,6 +97,7 @@ export function SuppliesView({
                   <span className={'tile ' + item.tone}><Icon name="box" size={18} /></span>
                   <div className="ledger-card-copy">
                     <b>{count}</b>
+                    <small>{typeof count === 'number' && 'blankets'}</small>
                     <span>{item.label}</span>
                     <small>{item.key === 'delivered' ? 'Volunteer-reported handoff at destination.' : item.desc}</small>
                   </div>
@@ -110,7 +111,7 @@ export function SuppliesView({
               <>
                 <b>Breakdown ({awsLedger?.knownTotal ?? 0} tracked blankets)</b>
                 <p>
-                  {awsLedger?.free ?? 0} Free at collection point + {awsLedger?.reserved ?? 0} Reserved for a mission + {awsLedger?.withVolunteers ?? 0} With volunteers + {stateValue('delivered')} Delivered = <b>{awsLedger?.knownTotal ?? 0} tracked blankets</b>.
+                  {awsLedger?.free ?? 0} Free at collection point + {awsLedger?.reserved ?? 0} Reserved for a mission + {awsLedger?.withVolunteers ?? 0} With volunteers + {stateValue('delivered')} reported handed off = <b>{awsLedger?.knownTotal ?? 0} tracked blankets</b>.
                 </p>
               </>
             )}
@@ -175,7 +176,7 @@ export function SuppliesView({
             )}
             {activeDrillKey === 'delivered' && (
               <>
-                <b>Delivered ({stateValue('delivered')})</b>
+                <b>Reported handoffs ({stateValue('delivered')} blankets)</b>
                 <p>{awsLedger?.deliveredUnavailableReason ?? 'Volunteer-reported handoffs. See the delivery log for details.'}</p>
                 {reports.map(t => <p key={t.taskId}>Bag {bagCode(t.bundleId)} · {t.blankets} blankets → {t.destination}</p>)}
               </>
@@ -194,7 +195,8 @@ export function SuppliesView({
             </div>
             <div className="custody-table-wrap point-breakdown">
               <table>
-                <thead>
+                <caption>Blankets by collection point</caption>
+              <thead>
                   <tr>
                     <th>Collection point</th>
                     <th>Free</th>
@@ -320,6 +322,7 @@ export function SuppliesView({
                 <span className={'tile ' + item.tone}><Icon name="box" size={18} /></span>
                 <div className="ledger-card-copy">
                   <b>{count}</b>
+                  <small>blankets</small>
                   <span>{item.label}</span>
                   <small>{item.desc}</small>
                 </div>
@@ -333,7 +336,7 @@ export function SuppliesView({
             <>
               <b>Total received calculation ({demoLedger.totalReceived} blankets)</b>
               <p>
-                {demoLedger.free} Free at collection point + {demoLedger.reserved} Reserved for a mission + {demoLedger.withVolunteers} With volunteers + {demoLedger.delivered} Delivered = <b>{demoLedger.totalReceived} blankets received</b>.
+                {demoLedger.free} Free at collection point + {demoLedger.reserved} Reserved for a mission + {demoLedger.withVolunteers} With volunteers + {demoLedger.delivered} reported handed off = <b>{demoLedger.totalReceived} blankets received</b>.
               </p>
             </>
           )}
@@ -397,16 +400,16 @@ export function SuppliesView({
           )}
           {activeDrillKey === 'delivered' && (
             <>
-              <b>Delivered ({demoLedger.delivered} blankets)</b>
+              <b>Volunteer-reported handoffs ({demoLedger.delivered} blankets)</b>
               {demoLedger.details.delivered.length === 0 ? (
-                <p>No completed deliveries yet.</p>
+                <p>No reported handoffs yet.</p>
               ) : (
                 <ul className="plain-list">
                   {demoLedger.details.delivered.map(pk => {
                     const site = getReliefSite(pk.siteId)
                     return (
                       <li key={pk.id}>
-                        <b>{pk.blankets} blankets</b> to <b>{site?.displayName}</b> · {pk.status} ({pk.receiverName || pk.volunteerName})
+                        <b>{pk.blankets} blankets</b> to <b>{site?.displayName}</b> · Volunteer-reported handoff ({pk.volunteerName})
                       </li>
                     )
                   })}
@@ -428,13 +431,14 @@ export function SuppliesView({
           </div>
           <div className="custody-table-wrap">
             <table>
+              <caption>Blankets by collection point</caption>
               <thead>
                 <tr>
                   <th>Collection point</th>
                   <th>Free</th>
                   <th>Reserved</th>
                   <th>With volunteers</th>
-                  <th>Delivered</th>
+                  <th>Reported handoffs</th>
                   <th>Total</th>
                 </tr>
               </thead>
@@ -492,27 +496,27 @@ export function SuppliesView({
       </div>
 
       <section className="card panel" aria-labelledby="delivery-log-heading">
-        <h3 id="delivery-log-heading">Delivery Log &amp; Last Delivery per Site</h3>
+        <h3 id="delivery-log-heading">Volunteer-reported handoffs by site</h3>
         {demoLedger.details.delivered.length === 0 ? (
-          <small>No completed deliveries recorded yet.</small>
+          <small>No reported handoffs recorded yet.</small>
         ) : (
           <div className="delivery-log-grid">
             <div>
-              <h4>Completed deliveries</h4>
+              <h4>Reported handoffs</h4>
               <ul className="plain-list">
                 {demoLedger.details.delivered.map(pk => {
                   const cp = getCollectionPoint(pk.pointId)
                   const site = getReliefSite(pk.siteId)
                   return (
                     <li key={pk.id}>
-                      <b>{pk.blankets} blankets</b> · From {cp?.area}, {cp?.city} → <b>{site?.displayName}</b> · {pk.status} · {pk.deliveredAt ? formatIstTimestamp(new Date(pk.deliveredAt)) : 'Recorded'}
+                      <b>{pk.blankets} blankets</b> · From {cp?.area}, {cp?.city} → <b>{site?.displayName}</b> · Volunteer-reported handoff · {pk.deliveredAt ? formatIstTimestamp(new Date(pk.deliveredAt)) : 'Recorded'}
                     </li>
                   )
                 })}
               </ul>
             </div>
             <div>
-              <h4>Last delivery per site</h4>
+              <h4>Latest reported handoff per site</h4>
               <ul className="plain-list">
                 {[...lastDeliveryBySite.entries()].map(([siteId, pk]) => {
                   const site = getReliefSite(siteId)

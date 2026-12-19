@@ -184,9 +184,9 @@ export function SitesView({
             : `Showing ${visibleRows.length} featured demo ${visibleRows.length === 1 ? 'site' : 'sites'} in ${city.name}${otherCount > 0 || hiddenCount > 0 ? ` (${otherCount + hiddenCount} more under All sites)` : ''}.`}
           {hiddenCount > 0 && (
             <>
-              {' '}<b>Browser-local preference:</b> {hiddenCount} hidden in this browser only (shared AWS records unchanged).{' '}
+              {' '}<b>Browser-local preference:</b> {hiddenCount} hidden only in Featured demo sites on this browser. {showingAll && 'All sites includes them.'} Shared records are unchanged.{' '}
               <button type="button" className="secondary compact-btn" onClick={restoreAllHiddenSites}>
-                Restore {hiddenCount} hidden
+                Restore {hiddenCount} to Featured
               </button>
             </>
           )}
@@ -203,8 +203,8 @@ export function SitesView({
                 {awsRequestsStatus === 'loading' && 'Loading live requests…'}
                 {awsRequestsStatus === 'ready' && (
                   <>
-                    <b>{visibleGaps.reduce((n, r) => n + r.unmet, 0)}</b> to assign in {!showingAll ? 'featured view' : city.name} ({gaps.reduce((n, r) => n + r.unmet, 0)} across all {rows.length} {city.name} sites)
-                    {awsLedger && <> · <b>{awsLedger.free}</b> free across all hubs in this city</>}
+                    <b>{visibleGaps.reduce((n, r) => n + r.unmet, 0)}</b> blankets to assign in {!showingAll ? 'featured view' : city.name} ({gaps.reduce((n, r) => n + r.unmet, 0)} across all {rows.length} {city.name} sites)
+                    {awsLedger && <> · <b>{awsLedger.free}</b> free blankets across all hubs in this city</>}
                   </>
                 )}
                 {awsRequestsStatus === 'error' && 'Could not load live requests right now.'}
@@ -245,7 +245,7 @@ export function SitesView({
               {isAwsMode && <li>Uncovered requests first, then sites without requests, then fully covered requests. Within each group we use the following indicators.</li>}
               <li><b>Verified &amp; fresh:</b> Verified reports after the latest handoff and under {demoState.thresholds.freshHours} h come first.</li>
               <li><b>Exposure:</b> Outdoors ranks ahead of Partially sheltered, then Indoors.</li>
-              <li><b>People lacking blankets:</b> Higher unmet count ranks ahead.</li>
+              <li><b>People lacking blankets:</b> Higher reported headcounts rank ahead.</li>
               <li><b>Overnight forecast low:</b> A colder night breaks ties. Weather never changes blanket counts.</li>
             </ol>
             {!isAwsMode && <div className="threshold-bar">
@@ -359,12 +359,12 @@ export function SitesView({
 
                     {hasAwsMismatch && (
                       <span className="pill warning">
-                        Compare count · {latestObs.peopleLacking} people reported vs {awsRequest.requestedQuantity} blankets requested
+                        Compare count · {latestObs.peopleLacking} people reported vs {awsRequest.outstandingQuantity} blankets awaiting handoff
                       </span>
                     )}
                     {hasDemoMismatch && (
                       <span className="pill warning">
-                        Field update: {latestObs.peopleLacking} (was {request.needed})
+                        Field report · {latestObs.peopleLacking} people. Open request · {request.needed} blankets.
                       </span>
                     )}
                   </div>
@@ -372,7 +372,7 @@ export function SitesView({
                   <div className="site-coverage-row">
                     <div className="site-people-count">
                       <b>{latestObs?.peopleLacking ?? 'No count'}</b>
-                      <span>{latestObs?.beforeHandoff ? 'reported before handoff · recount needed' : latestObs ? 'reported needing blankets' : 'Add a field report'}</span>
+                      <span>{latestObs?.beforeHandoff ? 'people reported before handoff · recount needed' : latestObs ? 'people reported without blankets' : 'Add a field report'}</span>
                     </div>
 
                     <button
@@ -386,15 +386,18 @@ export function SitesView({
                       <div className="coverage-bar-caption">
                         {isAwsMode ? (
                           awsRequest ? (
+                            <><span>Blankets</span>
                             <span className="coverage-figures">{Object.entries({
                               Requested: awsRequest.requestedQuantity, Committed: awsRequest.activeCoverageQuantity,
                               'Reported handoffs': awsRequest.deliveredQuantity, 'Unallocated': awsRequest.uncoveredQuantity,
-                            }).map(([name, value]) => <span key={name}>{name}<b>{value}</b></span>)}</span>
+                            }).map(([name, value]) => <span key={name}>{name}<b>{value}</b></span>)}</span></>
                           ) : (
                             <span>{awsRequestsStatus === 'ready' ? 'No request yet · Open site to record demand' : awsRequestsStatus === 'error' ? 'Refresh to check demand' : 'Waiting for request data'}</span>
                           )
                         ) : (
-                          <span>Need <b>{needCount}</b> · assigned <b>{couldCover}</b> · <b className={unmet > 0 ? 'shortage-badge' : 'covered-badge'}>{unmet} unmet</b></span>
+                          request && request.status !== 'Closed' ? (
+                            <span>Blankets requested <b>{needCount}</b> · assigned <b>{couldCover}</b> · <b className={unmet > 0 ? 'shortage-badge' : 'covered-badge'}>{unmet} uncovered</b></span>
+                          ) : <span>No open blanket request</span>
                         )}
                         <span className="click-hint">How coverage works</span>
                       </div>
@@ -407,7 +410,7 @@ export function SitesView({
                       {isAwsMode ? (
                         awsRequest ? (
                           <p>
-                            {awsRequest.requestedQuantity} requested, {awsRequest.activeCoverageQuantity} committed and {awsRequest.deliveredQuantity} reported handed off. The remaining {awsRequest.uncoveredQuantity} still need a plan. Only reserved or handed-off bags count toward coverage.
+                            {awsRequest.requestedQuantity} blankets requested, {awsRequest.activeCoverageQuantity} committed and {awsRequest.deliveredQuantity} reported handed off. The remaining {awsRequest.uncoveredQuantity} still need a plan. Coverage includes reserved bags, bags with volunteers and reported handoffs.
                           </p>
                         ) : (
                           <p>
@@ -416,8 +419,10 @@ export function SitesView({
                         )
                       ) : (
                         <p>
-                          Site need is <b>{needCount}</b> blankets ({request ? `active demo request (${request.status})` : 'latest observation count'}).{' '}
-                          {site.city} collection points currently hold <b>{freeInDemoCity}</b> shared free blankets. <b>{couldCover}</b> are assigned to this site, leaving <b>{unmet}</b> uncovered.
+                          {request && request.status !== 'Closed'
+                            ? <>Open request · <b>{needCount}</b> blankets. <b>{couldCover}</b> assigned, <b>{unmet}</b> uncovered.</>
+                            : 'No open blanket request. Field reports count people only.'}{' '}
+                          {site.city} collection points hold <b>{freeInDemoCity}</b> shared free blankets.
                         </p>
                       )}
                     </div>
@@ -435,7 +440,7 @@ export function SitesView({
                       title="Browser-local preference only; does not modify shared AWS records."
                       onClick={() => toggleHiddenSite(site.id)}
                     >
-                      {isHidden ? 'Restore to demo' : 'Hide from demo'}
+                      {isHidden ? 'Restore to Featured' : 'Hide from Featured'}
                     </button>
                   )}
                 </div>

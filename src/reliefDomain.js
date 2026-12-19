@@ -337,7 +337,7 @@ export function createInitialDemoState(now = Date.now()) {
         pointId: 'mumbai-wadala-collection-hub',
         siteId: 'mumbai-kurla',
         blankets: 8,
-        status: 'Receipt confirmed',
+        status: 'Volunteer-reported handoff',
         volunteerName: 'Fatima (Volunteer)',
         claimedAt: hrs(5),
         collectedAt: hrs(4),
@@ -365,7 +365,7 @@ export function createInitialDemoState(now = Date.now()) {
       { id: 'ev-3', siteId: 'delhi-kashmere-gate', at: hrs(15), actor: 'Rohan (Coordinator)', text: 'Verified updated field observation: 32 people lacking blankets (down from 40).' },
       { id: 'ev-4', siteId: 'delhi-kashmere-gate', at: hrs(11), actor: 'Rohan (Coordinator)', text: 'Approved mission for 12 blankets from Demo Collection Point - Sarita Vihar.' },
       { id: 'ev-5', siteId: 'delhi-sarita-vihar', at: hrs(29), actor: 'Karan (Field volunteer)', text: 'Submitted unverified initial observation: 26 people outdoors.' },
-      { id: 'ev-6', siteId: 'mumbai-kurla', at: hrs(1), actor: 'Fatima (Volunteer)', text: 'Delivered 8 blankets and confirmed receipt at Kurla site.' },
+      { id: 'ev-6', siteId: 'mumbai-kurla', at: hrs(1), actor: 'Fatima (Volunteer)', text: 'Volunteer-reported handoff of 8 blankets at Kurla site.' },
       { id: 'ev-7', siteId: 'mumbai-kurla', at: hrs(2), actor: 'Arjun (Volunteer)', text: 'Collected 10-blanket bag at Demo Collection Point - Wadala.' },
     ],
   }
@@ -444,7 +444,7 @@ export function rankSitesForCity(state, cityId, forecasts = [], now = Date.now()
     const latestObs = latestObservationForSite(state.observations, site.id)
     const freshness = latestObs ? getFreshness(latestObs.reportedAt, now, state.thresholds) : null
     const request = requestForSite(state.requests, site.id)
-    const needCount = request ? request.needed : (latestObs?.peopleLacking ?? 0)
+    const needCount = request && request.status !== 'Closed' ? request.needed : 0
     const couldCover = Math.min(needCount, freeInCity)
     const unmet = Math.max(0, needCount - couldCover)
     const verifiedFresh = Boolean(latestObs && !latestObs.beforeHandoff && latestObs.verification === 'Verified' && freshness?.bucket === 'Fresh')
@@ -515,7 +515,7 @@ export function moveSiteRank(state, cityId, siteId, delta, forecasts = [], now =
 
 const DEMO_RESERVED_STATUSES = ['Unclaimed', 'Released', 'Claimed']
 const DEMO_COLLECTED_STATUSES = ['Collected', 'Arrived']
-const DEMO_DELIVERED_STATUSES = ['Delivered', 'Receipt confirmed']
+const DEMO_DELIVERED_STATUSES = ['Delivered', 'Volunteer-reported handoff', 'Receipt confirmed'] // Accept the legacy offline status.
 
 /**
  * Computes mutually exclusive demo stock counts for a single collection point without double counting.

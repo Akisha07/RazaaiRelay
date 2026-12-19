@@ -327,12 +327,13 @@ export function reconcileSyncResult({
  * Never claims a locally entered quantity was server-confirmed if GET /requests failed.
  */
 export function buildFieldWriteFeedback({ body, before, synced, successText }) {
-  const requestsOk = Boolean(synced?.requestsOk)
-  const refreshOk = !synced?.refreshError && !synced?.stale
-  const updatedReq = requestsOk ? (synced.requests.find(r => r.siteId === body.siteId) ?? null) : null
-  const confirmedAfter = requestsOk
-    ? (updatedReq?.requestedQuantity ?? (body.action === 'keep' ? before : null))
+  const revision = body.action === 'revise' || body.action === 'keep'
+  const updatedReq = synced?.requestsOk && !synced.stale && !synced.expired
+    ? synced.requests?.find(r => r.siteId === body.siteId && (!body.requestId || r.requestId === body.requestId))
     : null
+  const requestsOk = Boolean(synced?.requestsOk && !synced.stale && !synced.expired && (!revision || updatedReq))
+  const refreshOk = requestsOk && !synced.refreshError && synced.missionsOk !== false && synced.fieldOk !== false
+  const confirmedAfter = updatedReq?.requestedQuantity ?? null
   return {
     ok: true,
     persisted: true,
@@ -347,7 +348,8 @@ export function buildFieldWriteFeedback({ body, before, synced, successText }) {
     cancelledCount: body.cancelMissionIds?.length ?? 0,
     version: requestsOk ? (updatedReq?.version ?? null) : null,
     clientRequestId: body.clientRequestId ?? null,
-    message: successText,
+    message: refreshOk ? successText : (revision ? 'Blanket request decision saved.' : 'Change saved.') +
+      ' Refresh incomplete. Refresh records before continuing. Do not submit again.',
   }
 }
 

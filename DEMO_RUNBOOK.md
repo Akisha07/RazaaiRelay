@@ -4,16 +4,20 @@
 
 **Repeat-run safety** — The December 18 checks and optional CLI procedure below are historical preparation notes. They do not describe the exact locations, bag IDs or account flows used on December 19. No live changes have been approved by this checklist. Use fictional counts, a labelled prop and consenting teammates. Do not film recipients, private addresses, passwords, browser storage, auth headers or account IDs.
 
-**Evidence key** — VERIFIED means a read-only production check on December 18. LOCALLY TESTED ONLY means the CLI, application logic or Lambda was exercised with simulated data. UNVERIFIED IN PRODUCTION means an operator must still check the device or real AWS result. A verified baseline does not certify tomorrow's state. Use the submission branch `feature/mission-recovery` plus the reviewed local changes. The older `master` branch lacks the integrated release.
+**Evidence key** — VERIFIED means a read-only production check on December 18. LOCALLY TESTED ONLY means the CLI, application logic or Lambda was exercised with simulated data. UNVERIFIED IN PRODUCTION means an operator must still check the device or real AWS result. Recheck current records before each run. Use `main` at `ae2644b` (Amplify Job 11).
 
-## Optional provisioning rehearsal
+## Repeat the demo using the app
 
-### 1. Check prerequisites · 0–10 min · VERIFIED baseline
+Use existing approved demo locations and stock where possible. With explicit permission for new records, open Sites → Setup · Locations and stock. Add the collection point and relief site, then Receive stock → Record bags. Open the destination to create a blanket request. Check All sites if the location is absent from Featured. Continue at step 6 with the actual bag code and quantity. Skip CLI provisioning.
 
-- [ ] Open [the public app](https://prod.d1p4zfaxkbdasf.amplifyapp.com/). Job 4 succeeded, the site returned HTTP 200 with bundle QR support, and 15 routes used JWT authorization. Job metadata did not supply a source commit.
+## Optional CLI rehearsal for a separate, empty configuration
+
+### 1. Check prerequisites · 0–10 min
+
+- [ ] Open [the public app](https://prod.d1p4zfaxkbdasf.amplifyapp.com/). Confirm the intended workspace and sign-in. The current template defines 18 JWT-protected HTTP routes.
 - [ ] Use a coordinator on the laptop and a volunteer on the phone in separate sessions. The normal journey needs only these two accounts. A genuine conflict requires a second distinct volunteer identity. Two tabs signed into the same volunteer test replay instead.
-- [ ] Refresh Sites → Mumbai, Supplies → Mumbai and Missions. At inspection Worli had 9 requested, 0 planned, 0 delivered. Kurla had 3 and Andheri East 5 uncovered. M3D and M5C were free. Team stock was 8 free, 10 reserved, 18 with volunteers and 0 delivered. Leave Delhi and historical Park alone.
-- [ ] Recheck the Relief table for PK `CONFIG#PLACES`, SK `ACTIVE`. This single slot was absent at inspection. If occupied, stop and inspect. A different bag code cannot create a second active configuration. Never delete or overwrite the first.
+- [ ] Refresh Sites → Mumbai, Supplies → Mumbai and Missions. Check current demand, commitments and free bags. The quantities and codes below are examples. Leave unrelated records untouched.
+- [ ] Recheck the Relief table for PK `CONFIG#PLACES`, SK `ACTIVE`. The CLI supports only one active configuration. If occupied, stop and inspect. A different bag code cannot create a second active configuration. Never delete or overwrite the first.
 
 ### 2. Select two nearby points · 10–20 min · UNVERIFIED IN PRODUCTION
 
@@ -74,16 +78,16 @@ Check the intended account before executing the Node command. Do not combine mod
 
 Proceed with live operations only when separately authorised. If awaiting approval, rehearse with `node scripts/drift-demo.mjs` instead. This uses the Delhi fixture and cannot provide a live phone label.
 
-- [ ] On the currently deployed build, the volunteer Report dropdown contains the original sites only. For the custom destination use coordinator Site Detail → Submit newer observation, or review the provisioned count. The local dropdown correction is unpublished. Worli is already selectable in both roles.
-- [ ] **Direct path** — Sites → Mumbai → custom destination → Open site detail. Review the unverified simulated count and verify only after checking the fictional scenario. In Plan a mission manually check M6F alone. Confirm six selected and zero remaining. Create draft mission, check Missions, then Approve mission. Do not run the revision path on this same bag afterwards.
-- [ ] **Revision path for the video** — Start instead at Worli if its nine-count request is still uncovered. Select M6F alone, leaving three uncovered. Create the draft and approve. Do not claim yet. No manual DynamoDB edits are needed.
-- [ ] Missions → Package labels → Print labels. Select only the intended bag in print preview or cut it out. Keep the FICTIONAL DEMO marking and a clear white QR border. Check the phone previews exactly `https://prod.d1p4zfaxkbdasf.amplifyapp.com/#bundle=demo26-bag-M6F`. Save that URL and a spare label. Avoid localhost labels, glare and folds.
+- [ ] Volunteer → Report → Existing relief site includes coordinator-created destinations. Refresh if needed. For a new proposal, wait for coordinator approval before treating it as a destination.
+- [ ] **Direct path** — Sites → Mumbai → custom destination → Open site detail. Check any pending report in Field reports → Review report. Enter a reason and select Approve for planning only after checking the scenario. Create or update the blanket request separately. In Plan a mission manually check M6F alone. Confirm six selected and zero remaining. Create draft mission, check Missions, then Approve mission. Do not run the revision path on this same bag afterwards.
+- [ ] **Revision path for the video** — Start instead at Worli if its nine-blanket request is still fully uncovered. Select M6F alone, leaving three uncovered. Create the draft and approve. Do not claim yet. No manual DynamoDB edits are needed.
+- [ ] Missions → Package labels → Print labels. Select only the intended bag in print preview or cut it out. Keep the FICTIONAL DEMO marking and a clear white QR border. Check the phone previews the production address with `#bundle=` followed by the actual bundle ID on the label. The short code alone is not the bundle ID. Save that URL and a spare label. Avoid localhost labels, glare and folds.
 
-## Tomorrow · field sequence
+## Field sequence
 
-### 7. Scan and sign in · UNVERIFIED IN PRODUCTION
+### 7. Sign in and optionally preview the label
 
-- [ ] Use Android Camera/Lens or iPhone Camera and tap the URL banner. Open the complete URL in Chrome or Safari before sign-in. Keep the same tab through Cognito. The client saves the bundle hint with PKCE state and verifier. Confirm the bag, quantity and current destination after returning.
+- [ ] Claim pickup works remotely without a scan. To preview a label before collection, use Android Camera/Lens or iPhone Camera and tap the URL banner. Open the complete URL in Chrome or Safari before sign-in. Keep the same tab through Cognito. The client saves the bundle hint with PKCE state and verifier. Confirm the bag, quantity and current destination after returning.
 - [ ] Reload may require another login because the access token is held in memory. A full bundle fragment survives a normal reload. Reopen the permanent bag QR after reassignment and confirm its current destination.
 - [ ] If the camera strips the fragment, paste the full saved URL. If the in-app browser loses state, start again in the normal browser. Refresh pickups before trusting an already open tab. Check both Google Maps links against the intended pins. They open coordinate searches, not guaranteed walking routes. Use prechecked offline pins if needed.
 
@@ -91,19 +95,19 @@ The operator reported successful in-app QR collection and GPS arrival. Treat the
 
 ### 8. Optional revision before any claim · LOCALLY TESTED ONLY
 
-- [ ] Film the approved Worli destination on the original QR. Submit a newer fictional observation of three at Worli via Volunteer → Report or coordinator Site Detail. Save field report. Coordinator refreshes and selects Verify this report.
-- [ ] Open Need changed — review delivery plan. Request 9 → 3, current active coverage 6 → 0, exactly one whole unclaimed M6F mission released. Stop if a different mission would be cancelled or any bag is locked. Approve revision and cancel listed missions only after review.
+- [ ] Film the approved Worli destination on the original QR. Submit a newer fictional observation of three at Worli via Volunteer → Report or coordinator Site Detail. Save field report. The coordinator opens Field reports → Refresh reports → Review report, checks the count, enters a decision reason and selects Approve for planning.
+- [ ] Open the site and review **4. Update blanket request**. Request 9 → 3, current active coverage 6 → 0, exactly one whole unclaimed M6F mission released. Stop if a different mission would be cancelled or any bag is locked. Only after review, choose **Update blanket request & cancel 1 unclaimed mission**. If the save succeeds but refresh fails, refresh records without submitting again.
 - [ ] The count revision and release are atomic. Rebooking is separate. If the three-blanket M3D is free, reserve and approve it for Worli to cover the remaining three. Otherwise show the gap honestly. Open the custom site, check its count and create and approve a separate six-blanket M6F mission as in the direct path.
 - [ ] Reopen the **same** QR. Confirm the new destination. Update the printed destination and retain the QR. The client supplies the mission hash automatically.
 
 ### 9. Claim and carry · Physical journey reported successful, live race unverified
 
 - [ ] With two distinct volunteer accounts, open the same available task on both before claiming. Let the designated carrier claim first. Then try from the second still-open list. Expect a conflict and refresh, or an already-held status. Do not collect under the wrong account. With one volunteer, show the labelled local concurrency test instead.
-- [ ] The winning volunteer checks the bag and point, taps Claim pickup once if not already claimed, chooses **Scan bag QR** in the updated app, checks the match and confirms collection after taking the prop. If the camera fails, explicitly enter the printed bag ID. Verify With volunteers increased by six. Collection is not delivery. A claim can be released before collection only. Never attempt to reroute collected bags.
+- [ ] The winning volunteer checks the bag and point, taps Claim pickup once if not already claimed, chooses **Scan bag QR** in the updated app, checks the match and confirms collection after taking the prop. If the camera fails, explicitly enter the printed bag ID. Check that Collected by volunteers increased by the quantity collected. Collection is not delivery. A claim can be released before collection only. Never attempt to reroute collected bags.
 - [ ] At the final public landmark, select **Verify arrival at destination**. Review distance and accuracy. If accepted, the five-minute QR is read-only. If unavailable or rejected, use **Report arrival manually**. Check that custody stays with the volunteer. After the simulated transfer select **Report handoff completed → Confirm handoff** once. Check History and coordinator mission details. No receiver verification is implied.
 
 ### 10. Verify persistence · UNVERIFIED IN PRODUCTION
 
 - [ ] From the other device refresh Missions, Supplies → Mumbai, the destination request and Activity. Expect M6F completed, six delivered, active coverage zero and zero uncovered on the new six-count request. Team total remains 42 if nothing else changed after adding six to the baseline 36.
-- [ ] In the AWS console select Sydney → DynamoDB → Explore table items. Read the bag by bundleId, the mission by missionId and the Relief partition by PK. Confirm bag state DELIVERED, destination, deliveredAt, the correct owner, activeCoverageQuantity 0, deliveredQuantity 6 and LOG# activity. The parent mission can remain APPROVED while its UI shows Completed. Do not edit items. Show only non-sensitive projected fields on film.
+- [ ] In the AWS console select Sydney → DynamoDB → Explore table items. Read the bag by bundleId, the mission by missionId and the Relief partition by PK. Confirm the bag state DELIVERED, destination, deliveredAt, correct owner and LOG# activity. Verify the request’s active coverage dropped and reported distributions rose by the same bag quantity. The parent mission can remain APPROVED while its UI shows Completed. Do not edit items. Show only non-sensitive projected fields on film.
 - [ ] Weak signal or uncertain save? Stop, keep custody, restore connectivity and refresh before deciding what happened. Do not repeat a write blindly. No offline sync exists. Carry a power bank, saved route, spare label and consented backup footage. If live access fails, explicitly label the local rehearsal. Never stage a successful AWS response.

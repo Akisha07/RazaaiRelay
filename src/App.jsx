@@ -494,14 +494,11 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
       }
     }
     const synced = await syncLiveAws({ suppressRefreshBanner: handlesOwnRefresh })
-    if (!handlesOwnRefresh && synced.refreshError) {
-      setAwsMessageWarn(true)
-      setAwsMessage(`${successText} Refresh failed (${synced.refreshError}) — click Refresh records before making another change.`)
-    } else {
-      setAwsMessage(successText)
-    }
+    const feedback = buildFieldWriteFeedback({ body, before, synced, successText })
+    setAwsMessageWarn(!feedback.refreshOk)
+    setAwsMessage(feedback.message)
     setAwsBusy(false)
-    return buildFieldWriteFeedback({ body, before, synced, successText })
+    return feedback
   }
 
   function handleApproveAwsMission(mission) {

@@ -155,12 +155,12 @@ export function Missions({
                     <p>
                       {cancelled
                         ? (mission.missionCoverageQuantity ? mission.missionCoverageQuantity + ' blankets released' : 'No bags held') + (mission.cancelledAt ? ' · Cancelled ' + formatIstTimestamp(new Date(mission.cancelledAt)) : '')
-                        : `${assignedBlankets} blankets assigned to mission · ${mission.requirement} request target`}
+                        : `${assignedBlankets} blankets assigned to mission · mission target · ${mission.requirement} blankets`}
                     </p>
 
                     {!draft && !cancelled && (
                       <small>
-                        {claimed - pickedUp - delivered} claimed · {pickedUp} with volunteers · {delivered} delivered · {unclaimed} unclaimed pickup{unclaimed === 1 ? '' : 's'}
+                        Bags · {claimed - pickedUp - delivered} claimed at hubs · {pickedUp} with volunteers · {delivered} reported handed off · {unclaimed} unclaimed
                       </small>
                     )}
 
@@ -293,9 +293,9 @@ export function Missions({
                     <ul className="plain-list">
                       {pickups.map(pk => (
                         <li key={pk.id}>
-                          <b>{pk.blankets} blankets</b> · Status: <b>{pk.status}</b>
+                          <b>{pk.blankets} blankets</b> · Status: <b>{pk.deliveredAt ? 'Volunteer-reported handoff' : pk.status}</b>
                           {pk.volunteerName && ` · ${pk.volunteerName}`}
-                          {pk.deliveredAt && ` · Delivered ${formatIstTimestamp(new Date(pk.deliveredAt))}`}
+                          {pk.deliveredAt && ` · Handoff reported ${formatIstTimestamp(new Date(pk.deliveredAt))}`}
                           {!pk.deliveredAt && pk.collectedAt && ` · Collected ${formatIstTimestamp(new Date(pk.collectedAt))}`}
                           {!pk.collectedAt && pk.claimedAt && ` · Claimed ${formatIstTimestamp(new Date(pk.claimedAt))}`}
                         </li>

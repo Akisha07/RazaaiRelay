@@ -75,7 +75,7 @@ export function Pickups({ session }) {
 
   function release(task) {
     refresh(() => pickupRequest(session.token, task, 'release', reason),
-      'Pickup released safely. Another volunteer can now claim it and the coordinator has been alerted.')
+      'Release recorded in the shared workspace. Another volunteer can claim this pickup.')
     setReporting(null)
   }
 
@@ -129,7 +129,7 @@ export function Pickups({ session }) {
         {distance !== null && <small>About {distance.toFixed(1)} km straight-line between stops</small>}
         <b>{task.deliverBy ? 'Deliver by ' + formatIstTimestamp(new Date(task.deliverBy)) : 'No deadline recorded'}</b>
         <small>{low ? 'Tonight · ' + site.area + ' low ' + low.minimum.toFixed(1) + ' °C · Open-Meteo model estimate, not a street measurement' : 'Overnight forecast unavailable'}</small>
-        <small>{report ? (report.demo ? 'DEMO · ' : '') + report.peopleLacking + ' need blankets · ' + report.exposure +
+        <small>{report ? (report.demo ? 'DEMO · ' : '') + report.peopleLacking + ' people reported without blankets · ' + report.exposure +
           ' · ' + (report.verified ? 'Reviewed' : 'Unverified') + ' · ' + getFreshness(report.reportedAt, now).label : 'No linked field report'}</small>
         {task.recoveryReason && !task.mine && (
           <p className="pickup-recovered">
@@ -202,7 +202,7 @@ export function Pickups({ session }) {
           {task.issue && <p>Reported · {task.issue}</p>}
           {['Delayed', 'Destination inaccessible', 'Package damaged'].map(issue =>
             <button type="button" className="secondary" key={issue} disabled={busy || stale || task.issue === issue}
-              onClick={() => refresh(() => pickupRequest(session.token, task, 'problem', issue), 'Problem saved. Keep the bag with you.')}>{issue}</button>)}
+              onClick={() => refresh(() => pickupRequest(session.token, task, 'problem', issue), 'Issue recorded in the shared workspace. Keep the bag with you.')}>{issue}</button>)}
         </details>}
         {task.mine && task.state === 'PICKED_UP' && (
           <DestinationStep task={task} disabled={busy || stale} onReport={(action, evidence, onLocationError) =>

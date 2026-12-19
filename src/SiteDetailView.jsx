@@ -362,7 +362,8 @@ export function SiteDetailView({
       }
     }
     if (revisionFeedback?.ok && revisionFeedback.refreshOk === false && synced.requestsOk) {
-      const updatedReq = synced.requests?.find(r => r.siteId === site.id) ?? null
+      const updatedReq = synced.requests?.find(r => r.siteId === site.id)
+      if (!updatedReq) return
       setRevisionFeedback({
         ...revisionFeedback,
         requestsOk: true,
@@ -450,9 +451,9 @@ export function SiteDetailView({
         {!isAwsMode && hasMismatch && (
           <div className="mismatch-banner" role="region" aria-label="Field observation change notice">
             <div>
-              <strong>Field update: now {latestObs.peopleLacking} (was {activeRequestCount})</strong>
+              <strong>Field report · {latestObs.peopleLacking} people. Open request · {activeRequestCount} blankets.</strong>
               <p>
-                Latest observation differs from the open relief request count.
+                The report does not change the blanket request until you update it.
               </p>
             </div>
             <div className="row wrap-actions">
@@ -600,7 +601,7 @@ export function SiteDetailView({
               {history.map(item => (
                 <li key={item.id}>
                   <div className="row wrap-actions">
-                    <b>{item.peopleLacking} lacking · {item.exposure}</b>
+                    <b>{item.peopleLacking} people lacking blankets · {item.exposure}</b>
                     <span className={item.verification === 'Verified' ? 'pill' : item.verification === 'Superseded' ? 'pill neutral-pill' : 'pill warning'}>
                       {item.demo && 'DEMO · '}{item.verification}
                     </span>

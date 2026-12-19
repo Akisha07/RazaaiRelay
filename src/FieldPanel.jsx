@@ -117,7 +117,7 @@ export function RevisionFeedbackBanner({
 }) {
   if (!feedback) return null
   return (
-    <div className={'notice' + (feedback.ok ? '' : ' warning')} role={feedback.ok ? 'status' : 'alert'}>
+    <div className={'notice' + (feedback.ok && feedback.refreshOk !== false ? '' : ' warning')} role={feedback.ok ? 'status' : 'alert'}>
       {feedback.ok ? (
         <div>
           <b>Saved on server:</b>{' '}
@@ -135,7 +135,7 @@ export function RevisionFeedbackBanner({
           {feedback.cancelledCount > 0 && ` Cancelled ${feedback.cancelledCount} unclaimed ${feedback.cancelledCount === 1 ? 'mission' : 'missions'} and returned bags to free stock.`}
           {feedback.refreshOk === false && (
             <p className="notice warning" style={{ marginTop: '8px' }} role="alert">
-              Refreshing updated missions or reports failed ({feedback.refreshError || 'check records'}). Click Refresh records before planning — do not re-submit this update.
+              Could not refresh all records ({feedback.refreshError || 'check records'}). Click Refresh records before planning — do not re-submit this update.
             </p>
           )}
           <div className="row wrap-actions" style={{ marginTop: '8px' }}>
@@ -144,9 +144,9 @@ export function RevisionFeedbackBanner({
                 Refresh records
               </button>
             )}
-            {feedback.requestsOk && request?.uncoveredQuantity > 0 && onPlanMission && (
+            {feedback.refreshOk && feedback.requestsOk && request?.uncoveredQuantity > 0 && onPlanMission && (
               <button type="button" className="compact-btn" onClick={onPlanMission}>
-                Plan a mission ({request.uncoveredQuantity} still needing allocation)
+                Plan a mission ({request.uncoveredQuantity} blankets still uncovered)
               </button>
             )}
           </div>
@@ -248,7 +248,7 @@ export function DriftPanel({
             latest?.beforeHandoff ? 'A handoff happened after the latest report. Current request is ' + request.requestedQuantity + ' blankets.' :
             latest?.verification === 'Rejected' ? 'Latest field report was rejected. Current request remains ' + request.requestedQuantity + ' blankets.' :
             change ? 'Latest field count (' + latest.peopleLacking + ' people) differs from open request (' + request.outstandingQuantity + ' awaiting handoff).' :
-            latest ? 'Approved request (' + request.requestedQuantity + ' blankets) matches the current count.' :
+            latest ? 'Field report · ' + latest.peopleLacking + ' people. Awaiting handoff · ' + request.outstandingQuantity + ' blankets.' :
             'Current approved request is ' + request.requestedQuantity + ' blankets (no verified report to compare yet).'}</small>
         </div>
         <button type="button" className="secondary compact-btn" onClick={() => setExpanded(true)}>Update blanket request</button>

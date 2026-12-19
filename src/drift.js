@@ -24,6 +24,12 @@ export function adjustment(request, data, target, requests) {
   const balances = { active, collected, claimed, reserved: sum(tasks) - collected, free: sum(free) }
   if (sum(tasks) !== request.activeCoverageQuantity) return { ...balances, error: 'Coverage changed. Refresh before approving.' }
   if (!Number.isSafeInteger(target) || target < 0 || target > 100000) return { ...balances, error: 'Enter a whole number from 0 to 100,000.' }
+  if (target < request.deliveredQuantity) {
+    return {
+      ...balances,
+      error: `Cannot reduce below ${request.deliveredQuantity} blankets already reported handed off. Recorded distribution history cannot be silently changed.`,
+    }
+  }
   const excess = sum(tasks) + request.deliveredQuantity - target
   let choices = [{ ids: [], released: [] }]
   for (const mission of active) {
@@ -34,7 +40,12 @@ export function adjustment(request, data, target, requests) {
   }
   const choice = choices.filter(c => sum(c.released) >= excess)
     .sort((a, b) => sum(a.released) - sum(b.released) || a.ids.length - b.ids.length)[0]
-  if (!choice) return { ...balances, error: 'Locked missions or delivered stock prevent this reduction. Review custody with the volunteer. Only uncollected claims can be released.' }
+  if (!choice) {
+    return {
+      ...balances,
+      error: `Locked missions prevent this reduction: ${claimed + collected} blankets are claimed or collected by volunteers (and any sibling bags on those missions must stay together). Only unclaimed whole missions can be cancelled.`,
+    }
+  }
   const after = sum(tasks) - sum(choice.released)
   const pool = [...choice.released, ...free]
   const rebook = best(pool, target - request.deliveredQuantity - after)
@@ -58,4 +69,51 @@ export function drift(request, report) {
   const difference = request.outstandingQuantity - report.peopleLacking
   const surplus = request.activeCoverageQuantity - report.peopleLacking
   return difference ? { difference, surplus, target: report.peopleLacking + request.deliveredQuantity } : null
+}
+
+/**
+ * Compares the latest verified field report (people) against the existing
+ * blanket request (blankets) without treating units as interchangeable or
+ * mixing mission coverage gaps into the headcount difference.
+ */
+export function compareFieldAndRequest(request, history = []) {
+  const latest = history[0] ?? null
+  const verified = history.find(o => o.verification === 'Verified') ?? null
+  const fieldPeople = verified ? verified.peopleLacking : null
+  const requestedBlankets = request ? request.requestedQuantity : null
+  const deliveredBlankets = request ? request.deliveredQuantity : 0
+  const outstandingBlankets = request ? request.outstandingQuantity : null
+  const requestDiff = verified && request ? verified.peopleLacking - request.requestedQuantity : null
+  const outstandingDiff = verified && request ? verified.peopleLacking - request.outstandingQuantity : null
+  const unverifiedPending = Boolean(latest && latest.verification === 'Unverified')
+  const peopleLabel = n => `${n} ${n === 1 ? 'person' : 'people'}`
+  const blanketLabel = n => `${n} ${n === 1 ? 'blanket' : 'blankets'}`
+
+  let summary = 'No verified field report yet.'
+  if (verified && request) {
+    if (requestDiff === 0) {
+      summary = `Latest verified field count (${peopleLabel(verified.peopleLacking)}) matches the approved request (${blanketLabel(request.requestedQuantity)}).`
+    } else {
+      const gap = Math.abs(requestDiff)
+      const direction = requestDiff < 0 ? 'fewer than' : 'more than'
+      summary = `Latest verified field count is ${peopleLabel(verified.peopleLacking)}, which is ${gap} ${direction} the approved request of ${blanketLabel(request.requestedQuantity)}${deliveredBlankets ? ` (${blanketLabel(outstandingBlankets)} still awaiting handoff)` : ''}. People counted and approved blankets are tracked separately.`
+    }
+  } else if (verified) {
+    summary = `Latest verified field count is ${peopleLabel(verified.peopleLacking)}. No approved blanket request exists yet.`
+  } else if (request) {
+    summary = `Approved request is ${blanketLabel(request.requestedQuantity)}. No coordinator-verified field report is on record.`
+  }
+
+  return {
+    latest,
+    verified,
+    fieldPeople,
+    requestedBlankets,
+    deliveredBlankets,
+    outstandingBlankets,
+    requestDiff,
+    outstandingDiff,
+    unverifiedPending,
+    summary,
+  }
 }

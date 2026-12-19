@@ -270,3 +270,191 @@ export function orderByCoverage(rows) {
   const group = row => row.unmet > 0 ? 0 : !row.awsRequest ? 1 : 2
   return [...rows].sort((a, b) => group(a) - group(b))
 }
+
+/**
+ * Combines parallel read-refresh outcomes without wiping cached evidence when
+ * only missions/requests failed, and clears pollError only when core reads recover.
+ */
+export function reconcileSyncResult({
+  missionsRes,
+  requestsRes,
+  fieldRes,
+  prevField,
+  prevData,
+  prevRequests = [],
+  siteId = null,
+}) {
+  for (const res of [missionsRes, requestsRes, fieldRes]) {
+    if (res?.status === 'rejected' && res.reason?.status === 401) {
+      return { expired: true, data: prevData, requests: prevRequests, field: prevField, clearPollError: false }
+    }
+  }
+
+  const nextData = missionsRes?.status === 'fulfilled' ? missionsRes.value : prevData
+  const nextField = fieldRes?.status === 'fulfilled'
+    ? { ...fieldRes.value, status: 'ready' }
+    : { observations: prevField?.observations ?? [], events: prevField?.events ?? [], status: 'error', proposals: prevField?.proposals ?? [] }
+
+  let nextRequests = prevRequests
+  let requestsStatus = 'error'
+  if (requestsRes?.status === 'fulfilled') {
+    const fetched = requestsRes.value.requests ?? []
+    nextRequests = siteId ? [...prevRequests.filter(item => item.siteId !== siteId), ...fetched] : fetched
+    requestsStatus = 'ready'
+  }
+
+  const errors = []
+  if (missionsRes?.status === 'rejected') errors.push(missionsRes.reason?.message || 'Missions unavailable')
+  if (requestsRes?.status === 'rejected') errors.push(requestsRes.reason?.message || 'Requests unavailable')
+  if (fieldRes?.status === 'rejected') errors.push(fieldRes.reason?.message || 'Field reports unavailable')
+
+  return {
+    expired: false,
+    data: nextData,
+    requests: nextRequests,
+    requestsStatus,
+    field: nextField,
+    missionsOk: missionsRes?.status === 'fulfilled',
+    requestsOk: requestsRes?.status === 'fulfilled',
+    fieldOk: fieldRes?.status === 'fulfilled',
+    clearPollError: errors.length === 0,
+    refreshError: errors.length ? errors.join(' · ') : '',
+  }
+}
+
+/**
+ * Evaluates a completed POST /field save separately from its follow-up refresh reads.
+ * Never claims a locally entered quantity was server-confirmed if GET /requests failed.
+ */
+export function buildFieldWriteFeedback({ body, before, synced, successText }) {
+  const requestsOk = Boolean(synced?.requestsOk)
+  const refreshOk = !synced?.refreshError && !synced?.stale
+  const updatedReq = requestsOk ? (synced.requests.find(r => r.siteId === body.siteId) ?? null) : null
+  const confirmedAfter = requestsOk
+    ? (updatedReq?.requestedQuantity ?? (body.action === 'keep' ? before : null))
+    : null
+  return {
+    ok: true,
+    persisted: true,
+    requestsOk,
+    refreshOk,
+    refreshError: synced?.refreshError || (synced?.stale ? 'Superseded by a newer refresh' : ''),
+    action: body.action,
+    before,
+    after: confirmedAfter,
+    requestedTarget: body.action === 'revise' ? body.requestedQuantity : before,
+    previousVersion: body.expectedRequestVersion ?? null,
+    cancelledCount: body.cancelMissionIds?.length ?? 0,
+    version: requestsOk ? (updatedReq?.version ?? null) : null,
+    clientRequestId: body.clientRequestId ?? null,
+    message: successText,
+  }
+}
+
+/**
+ * Reconciles an uncertain POST /field outcome against refreshed server reads.
+ * Only clears or resolves the uncertain warning when server state confidently
+ * confirms persistence, no-op (unchanged version without operation log), or a competing version change.
+ */
+export function reconcileUncertainUpdate({ pendingOp, synced, siteId }) {
+  if (!pendingOp) return null
+  const payload = pendingOp.payload ?? {}
+  const clientRequestId = pendingOp.clientRequestId
+  const priorVersion = payload.expectedRequestVersion
+  const priorQuantity = pendingOp.before ?? null
+  const targetQuantity = payload.action === 'revise' ? payload.requestedQuantity : priorQuantity
+
+  if (!synced || synced.expired || synced.stale) return null
+  const requestsOk = Boolean(synced.requestsOk)
+  const fieldOk = Boolean(synced.fieldOk)
+  const missionsOk = Boolean(synced.missionsOk)
+  const currentReq = requestsOk ? (synced.requests.find(r => r.siteId === siteId) ?? null) : null
+  const recordedEvent = fieldOk
+    ? (synced.field?.events ?? []).find(ev => ev.siteId === siteId && ev.id === clientRequestId) ?? null
+    : null
+
+  if (recordedEvent && requestsOk && currentReq) {
+    return {
+      resolved: true,
+      canRetrySameId: false,
+      feedback: {
+        ok: true,
+        persisted: true,
+        requestsOk: true,
+        refreshOk: !synced.refreshError,
+        refreshError: synced.refreshError || '',
+        action: payload.action,
+        before: priorQuantity,
+        after: currentReq.requestedQuantity,
+        cancelledCount: payload.cancelMissionIds?.length ?? 0,
+        version: currentReq.version,
+        clientRequestId,
+        message: 'Confirmed on server after checking records.',
+      },
+    }
+  }
+
+  if (recordedEvent && !requestsOk) {
+    return {
+      resolved: true,
+      canRetrySameId: false,
+      feedback: {
+        ok: true,
+        persisted: true,
+        requestsOk: false,
+        refreshOk: false,
+        refreshError: synced.refreshError || 'Requests unavailable',
+        action: payload.action,
+        before: priorQuantity,
+        after: null,
+        requestedTarget: targetQuantity,
+        cancelledCount: payload.cancelMissionIds?.length ?? 0,
+        version: null,
+        clientRequestId,
+        message: 'Confirmed operation in field history; updated request totals could not be retrieved yet.',
+      },
+    }
+  }
+
+  if (requestsOk && fieldOk && missionsOk && currentReq && priorVersion != null) {
+    if (currentReq.version === priorVersion && !recordedEvent) {
+      return {
+        resolved: false,
+        confirmedUnchanged: true,
+        canRetrySameId: true,
+        feedback: {
+          ok: false,
+          persisted: false,
+          uncertain: true,
+          confirmedUnchanged: true,
+          message: `Checked server state: request is still at ${currentReq.requestedQuantity} blankets (v${currentReq.version}) and no update record was found. You may safely retry the same update.`,
+        },
+      }
+    }
+    if (currentReq.version !== priorVersion) {
+      return {
+        resolved: false,
+        superseded: true,
+        canRetrySameId: false,
+        feedback: {
+          ok: false,
+          persisted: false,
+          uncertain: false,
+          superseded: true,
+          message: `Server request changed independently to ${currentReq.requestedQuantity} blankets (v${currentReq.version}) without your operation ID. Review current records before submitting again.`,
+        },
+      }
+    }
+  }
+
+  return {
+    resolved: false,
+    canRetrySameId: true,
+    feedback: {
+      ok: false,
+      persisted: false,
+      uncertain: true,
+      message: `Outcome still unconfirmed (${synced.refreshError || 'could not verify all records'}). Do not create a new request; retry the same update or check server state again.`,
+    },
+  }
+}

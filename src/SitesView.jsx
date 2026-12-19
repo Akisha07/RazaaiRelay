@@ -293,7 +293,7 @@ export function SitesView({
 
                     {hasAwsMismatch && (
                       <span className="pill warning">
-                        Review change · {latestObs.peopleLacking} reported vs {awsRequest.outstandingQuantity} outstanding
+                        Compare count · {latestObs.peopleLacking} people reported vs {awsRequest.requestedQuantity} blankets requested
                       </span>
                     )}
                     {hasDemoMismatch && (

@@ -1,4 +1,4 @@
-import { orderByCoverage } from '../src/operations.js'
+import { buildFieldWriteFeedback, orderByCoverage, reconcileSyncResult, reconcileUncertainUpdate } from '../src/operations.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { tasks, seedItem } from '../backend/catalog.mjs'
@@ -469,4 +469,198 @@ test('uncovered requests precede covered sites while keeping the evidence order 
   ]
   assert.deepEqual(orderByCoverage(rows).map(row => row.site), ['first', 'second', 'no request', 'covered'])
   assert.equal(rows[0].site, 'covered')
+})
+
+test('reconcileSyncResult clears stale pollError when all reads succeed and preserves evidence on partial failure', () => {
+  const prevField = { status: 'ready', observations: [{ id: 'obs-1' }], events: [{ id: 'ev-1' }], proposals: [] }
+  const prevData = { inventory: [], options: [], missions: [{ missionId: 'm1' }] }
+  const prevRequests = [{ siteId: 'delhi-kashmere-gate', requestedQuantity: 36, version: 1 }]
+
+  const recovered = reconcileSyncResult({
+    missionsRes: { status: 'fulfilled', value: { ...prevData, missions: [{ missionId: 'm2' }] } },
+    requestsRes: { status: 'fulfilled', value: { requests: [{ siteId: 'delhi-kashmere-gate', requestedQuantity: 20, version: 2 }] } },
+    fieldRes: { status: 'fulfilled', value: { observations: [{ id: 'obs-2' }], events: [{ id: 'ev-2' }], proposals: [] } },
+    prevField,
+    prevData,
+    prevRequests,
+  })
+  assert.equal(recovered.expired, false)
+  assert.equal(recovered.clearPollError, true)
+  assert.equal(recovered.requests[0].requestedQuantity, 20)
+  assert.equal(recovered.field.status, 'ready')
+
+  // Missions read failing must not clear pollError or discard field evidence
+  const partialMissionFail = reconcileSyncResult({
+    missionsRes: { status: 'rejected', reason: new Error('Network timeout') },
+    requestsRes: { status: 'fulfilled', value: { requests: prevRequests } },
+    fieldRes: { status: 'fulfilled', value: { observations: prevField.observations, events: prevField.events, proposals: [] } },
+    prevField,
+    prevData,
+    prevRequests,
+  })
+  assert.equal(partialMissionFail.expired, false)
+  assert.equal(partialMissionFail.clearPollError, false)
+  assert.match(partialMissionFail.refreshError, /Network timeout/)
+  assert.equal(partialMissionFail.field.status, 'ready')
+  assert.deepEqual(partialMissionFail.field.observations, prevField.observations)
+  assert.deepEqual(partialMissionFail.data, prevData)
+
+  // Field rejection keeps cached observations while flagging status: error
+  const fieldFail = reconcileSyncResult({
+    missionsRes: { status: 'fulfilled', value: prevData },
+    requestsRes: { status: 'fulfilled', value: { requests: prevRequests } },
+    fieldRes: { status: 'rejected', reason: new Error('Service unavailable') },
+    prevField,
+    prevData,
+    prevRequests,
+  })
+  assert.equal(fieldFail.clearPollError, false)
+  assert.equal(fieldFail.field.status, 'error')
+  assert.deepEqual(fieldFail.field.observations, prevField.observations)
+
+  // Any 401 expires session cleanly without clearing pollError
+  const expired = reconcileSyncResult({
+    missionsRes: { status: 'rejected', reason: Object.assign(new Error('Unauthorized'), { status: 401 }) },
+    requestsRes: { status: 'fulfilled', value: { requests: prevRequests } },
+    fieldRes: { status: 'fulfilled', value: prevField },
+    prevField,
+    prevData,
+    prevRequests,
+  })
+  assert.equal(expired.expired, true)
+  assert.equal(expired.clearPollError, false)
+  assert.equal(fieldFail.requestsOk, true)
+  assert.equal(fieldFail.fieldOk, false)
+})
+
+test('post-write feedback distinguishes confirmed GET refresh from failed GET read', () => {
+  const body = { action: 'revise', siteId: 'delhi-kashmere-gate', expectedRequestVersion: 1, requestedQuantity: 4, clientRequestId: 'op-rev' }
+
+  const failedRequestsGet = buildFieldWriteFeedback({
+    body,
+    before: 10,
+    synced: { requestsOk: false, refreshError: 'Requests unavailable', requests: [{ siteId: 'delhi-kashmere-gate', requestedQuantity: 10, version: 1 }] },
+    successText: 'Blanket request saved.',
+  })
+  assert.equal(failedRequestsGet.ok, true)
+  assert.equal(failedRequestsGet.persisted, true)
+  assert.equal(failedRequestsGet.requestsOk, false)
+  assert.equal(failedRequestsGet.refreshOk, false)
+  assert.equal(failedRequestsGet.after, null)
+
+  const confirmedGet = buildFieldWriteFeedback({
+    body,
+    before: 10,
+    synced: { requestsOk: true, refreshError: '', requests: [{ siteId: 'delhi-kashmere-gate', requestedQuantity: 4, version: 2 }] },
+    successText: 'Blanket request saved.',
+  })
+  assert.equal(confirmedGet.ok, true)
+  assert.equal(confirmedGet.requestsOk, true)
+  assert.equal(confirmedGet.refreshOk, true)
+  assert.equal(confirmedGet.after, 4)
+  assert.equal(confirmedGet.version, 2)
+})
+
+test('older async sync response resolving after a newer generation cannot overwrite state', async () => {
+  let latestGeneration = 0
+  let state = { version: 0, requests: [] }
+  async function runSync(delayMs, requests) {
+    const started = ++latestGeneration
+    await new Promise(resolve => setTimeout(resolve, delayMs))
+    if (started !== latestGeneration) return { stale: true }
+    state = { version: started, requests }
+    return { stale: false }
+  }
+  const [older, newer] = await Promise.all([
+    runSync(25, [{ requestedQuantity: 99 }]),
+    runSync(5, [{ requestedQuantity: 4 }]),
+  ])
+  assert.equal(older.stale, true)
+  assert.equal(newer.stale, false)
+  assert.deepEqual(state, { version: 2, requests: [{ requestedQuantity: 4 }] })
+})
+
+test('uncertain POST reconciliation handles unchanged state, lost-response persistence, and failed GET reads cleanly', async () => {
+  const db = createFakeDb()
+  db.createTable('bundles', 'bundleId')
+  db.createTable('missions', 'missionId')
+  db.createTable('relief', 'PK', 'SK')
+  const run = createHandler(db, 'bundles', 'test', 'missions', 'coordinators', 'relief')
+  const coordinator = { sub: 'coord-1', client_id: 'test', token_use: 'access', 'cognito:groups': '[coordinators]' }
+  const call = (routeKey, body) => run({
+    routeKey,
+    requestContext: { authorizer: { jwt: { claims: coordinator } } },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).then(r => ({ status: r.statusCode, ...JSON.parse(r.body) }))
+
+  await call('POST /requests', { siteId: 'delhi-kashmere-gate', requestedQuantity: 10, clientRequestId: 'req-init' })
+  const initialReq = (await call('GET /requests')).requests[0]
+  assert.equal(initialReq.version, 1)
+
+  const pendingOp = {
+    clientRequestId: 'op-uncertain-1',
+    before: 10,
+    payload: {
+      action: 'revise',
+      siteId: 'delhi-kashmere-gate',
+      requestId: initialReq.requestId,
+      expectedRequestVersion: 1,
+      observationId: null,
+      requestedQuantity: 4,
+      cancelMissionIds: [],
+    },
+  }
+
+  // Case A: GET fails during check -> stays uncertain and preserves retry ID
+  const failedCheck = reconcileUncertainUpdate({
+    pendingOp,
+    synced: { requestsOk: false, fieldOk: true, missionsOk: true, refreshError: 'Requests unavailable', requests: [] },
+    siteId: 'delhi-kashmere-gate',
+  })
+  assert.equal(failedCheck.resolved, false)
+  assert.equal(failedCheck.canRetrySameId, true)
+  assert.equal(failedCheck.feedback.uncertain, true)
+
+  // Case B: Server still at v1 with no operation log -> confirmed unchanged, safe same-ID retry
+  const unchanged = reconcileUncertainUpdate({
+    pendingOp,
+    synced: {
+      requestsOk: true, fieldOk: true, missionsOk: true, refreshError: '',
+      requests: await call('GET /requests').then(r => r.requests),
+      field: await call('GET /field'),
+    },
+    siteId: 'delhi-kashmere-gate',
+  })
+  assert.equal(unchanged.resolved, false)
+  assert.equal(unchanged.confirmedUnchanged, true)
+  assert.equal(unchanged.canRetrySameId, true)
+  assert.match(unchanged.feedback.message, /still at 10 blankets \(v1\)/)
+
+  // Case C: Write commits to DynamoDB then simulated network loss -> Check server state confirms 4 blankets (v2)
+  const originalTx = db.transactWriteItems
+  db.transactWriteItems = async tx => {
+    await originalTx(tx)
+    throw new Error('Response lost')
+  }
+  const lostRes = await call('POST /field', { ...pendingOp.payload, clientRequestId: pendingOp.clientRequestId })
+  assert.equal(lostRes.status, 503)
+  db.transactWriteItems = originalTx
+
+  const [missionsRes, requestsRes, fieldRes] = await Promise.allSettled([
+    call('GET /missions'),
+    call('GET /requests'),
+    call('GET /field'),
+  ])
+  const synced = reconcileSyncResult({
+    missionsRes, requestsRes, fieldRes,
+    prevField: { status: 'ready', observations: [], events: [] },
+    prevData: {}, prevRequests: [],
+  })
+  const confirmed = reconcileUncertainUpdate({ pendingOp, synced, siteId: 'delhi-kashmere-gate' })
+  assert.equal(confirmed.resolved, true)
+  assert.equal(confirmed.canRetrySameId, false)
+  assert.equal(confirmed.feedback.ok, true)
+  assert.equal(confirmed.feedback.after, 4)
+  assert.equal(confirmed.feedback.version, 2)
+  assert.equal(confirmed.feedback.before, 10)
 })

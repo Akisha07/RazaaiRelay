@@ -72,7 +72,7 @@ export function ReportInbox({ field, observations, sites, requests, busy, refres
           {pending(o) && <details><summary>Review report</summary>
             <ReviewDecision report={o} busy={busy} save={save}/></details>}
           {current.has(o.id) && <button className="secondary compact-btn" onClick={() => open(o.siteId, o.verification !== 'Verified' ? 'section-situation' : request ? 'delivery-review' : 'section-request')}>
-            {o.verification !== 'Verified' || !requests ? 'Open site' : request ? 'Review delivery plan' : 'Create blanket request'}</button>}
+            {o.verification !== 'Verified' || !requests ? 'Open site' : request ? 'Update blanket request' : 'Create blanket request'}</button>}
         </article>
       })}
     </>}

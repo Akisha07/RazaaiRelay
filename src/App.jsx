@@ -16,17 +16,19 @@ import {
   signOut,
   switchAccount,
 } from './pickupClient'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { fetchWeather } from './weather'
 import { takeSelection } from './draftRecovery'
 import { bagCode, flagEarlierCounts } from './drift'
 import { CITY_WEATHER_LOCATIONS, RELIEF_SITES, PUBLIC_LISTING_REFERENCES, getReliefSite, directionsUrl } from './geography'
 import {
   buildCreateRequestPayload,
+  buildFieldWriteFeedback,
   buildLinkedMissionPayload,
   custodyStage,
   eligibleBundles,
   formatLinkedMissionConflict,
+  reconcileSyncResult,
 } from './operations'
 import { createInitialDemoState, DEFAULT_FRESHNESS_THRESHOLDS } from './reliefDomain'
 import { ReportInbox } from './ReportInbox'
@@ -81,8 +83,11 @@ function AboutModal({ open, isAwsMode, onClose }) {
   )
 }
 
-export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoState, setDemoState }) {
+export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPreview, onResetDemo, demoState, setDemoState }) {
   const isAwsMode = Boolean(session)
+  const sessionToken = session?.token
+  const sessionExpiredHandler = session?.onExpired ?? onExpired
+  const notifyExpired = useEffectEvent(status => sessionExpiredHandler?.(status))
   const [tab, setTab] = useState('Sites')
   const [selectedSiteId, setSelectedSiteId] = useState(session?.review?.siteId ?? null)
   const [suppliesCity, setSuppliesCity] = useState('all')
@@ -128,61 +133,62 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
   }, [])
 
   useEffect(() => {
-    if (!session?.token) return
+    if (!sessionToken) return
     const controller = new AbortController()
     const generation = ++fieldGeneration.current
-    fieldRequest(session.token, undefined, controller.signal).then(
+    fieldRequest(sessionToken, undefined, controller.signal).then(
       result => { if (generation === fieldGeneration.current) setField({ ...result, status: 'ready' }) },
       error => {
         if (controller.signal.aborted || generation !== fieldGeneration.current) return
-        if (error.status === 401) return session.onExpired(error.status)
-        setField({ status: 'error', observations: [], events: [] })
+        if (error.status === 401) return notifyExpired(error.status)
+        setField(prev => ({ observations: prev.observations, events: prev.events, proposals: prev.proposals, status: 'error' }))
       },
     )
-    reliefRequest(session.token, { signal: controller.signal }).then(
+    reliefRequest(sessionToken, { signal: controller.signal }).then(
       res => { if (generation === fieldGeneration.current) setAwsRequestsState({ status: 'ready', items: res.requests ?? [] }) },
       error => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || generation !== fieldGeneration.current) return
         if (error.status === 401) {
-          session.onExpired(error.status)
+          notifyExpired(error.status)
           return
         }
         setAwsRequestsState(prev => ({ status: 'error', items: prev.items }))
       },
     )
     return () => controller.abort()
-  }, [session])
+  }, [sessionToken])
 
   const [pollError, setPollError] = useState(false)
   const polling = useRef(false)
   const refreshCoverage = useEffectEvent(async () => {
-    if (!session || awsBusy || polling.current || document.hidden) return
+    if (!sessionToken || awsBusy || polling.current || document.hidden) return
     const generation = fieldGeneration.current
     polling.current = true
     try {
-      const [missions, needs] = await Promise.all([missionRequest(session.token), reliefRequest(session.token)])
+      const [missions, needs] = await Promise.all([missionRequest(sessionToken), reliefRequest(sessionToken)])
       if (generation !== fieldGeneration.current) return
 
       // A handoff changes which observations predate delivery. Refresh
       // the evidence on version changes without polling all logs every tick.
-      const changed = needs.requests.some(next => !awsRequestsState.items.some(prev =>
+      const nextRequests = needs.requests ?? []
+      const changed = nextRequests.some(next => !awsRequestsState.items.some(prev =>
         prev.requestId === next.requestId && prev.version === next.version))
       if (changed || tab === 'Field reports' || field.status === 'error') {
-        const evidence = await fieldRequest(session.token)
+        const evidence = await fieldRequest(sessionToken)
         if (generation !== fieldGeneration.current) return
         setField({ ...evidence, status: 'ready' })
       }
       setLiveAwsData(missions)
-      setAwsRequestsState({ status: 'ready', items: needs.requests })
+      setAwsRequestsState({ status: 'ready', items: nextRequests })
       setPollError(false)
     } catch (err) {
       if (generation !== fieldGeneration.current) return
-      if (err.status === 401) session.onExpired(401)
+      if (err.status === 401) notifyExpired(401)
       setPollError(true)
     } finally { polling.current = false }
   })
   useEffect(() => {
-    if (!session) return
+    if (!sessionToken) return
     const refresh = () => refreshCoverage()
     const interval = setInterval(refresh, 20000)
     document.addEventListener('visibilitychange', refresh)
@@ -190,56 +196,91 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       clearInterval(interval)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [session])
+  }, [sessionToken])
+  useEffect(() => {
+    if (resumeTick <= 0) return
+    const timer = setTimeout(() => refreshCoverage(), 0)
+    return () => clearTimeout(timer)
+  }, [resumeTick])
 
-  async function syncLiveAws({ siteId } = {}) {
-    if (!session?.token) return { expired: false, data: liveAwsData, requests: awsRequestsState.items }
-    const generation = ++fieldGeneration.current
-    const [missionsRes, requestsRes, fieldRes] = await Promise.allSettled([
-      missionRequest(session.token),
-      siteId ? reliefRequest(session.token, { siteId }) : reliefRequest(session.token),
-      fieldRequest(session.token),
-    ])
-    if (generation === fieldGeneration.current) {
-      setField(fieldRes.status === 'fulfilled' && missionsRes.status === 'fulfilled'
-        ? { ...fieldRes.value, status: 'ready' }
-        : { status: 'error', observations: [], events: [] })
-    }
-
-    let nextData = liveAwsData
-    let nextRequests = awsRequestsState.items
-    for (const res of [missionsRes, requestsRes, fieldRes]) {
-      if (res.status === 'rejected' && res.reason?.status === 401) {
-        session.onExpired(res.reason.status)
-        return { expired: true, data: nextData, requests: nextRequests }
+  async function syncLiveAws({ siteId, suppressRefreshBanner = false } = {}) {
+    if (!sessionToken) {
+      return {
+        expired: false,
+        stale: false,
+        data: liveAwsData,
+        requests: awsRequestsState.items,
+        field,
+        missionsOk: true,
+        requestsOk: true,
+        fieldOk: true,
+        refreshError: '',
       }
     }
-
-    if (missionsRes.status === 'rejected') {
+    const generation = ++fieldGeneration.current
+    const [missionsRes, requestsRes, fieldRes] = await Promise.allSettled([
+      missionRequest(sessionToken),
+      siteId ? reliefRequest(sessionToken, { siteId }) : reliefRequest(sessionToken),
+      fieldRequest(sessionToken),
+    ])
+    const reconciled = reconcileSyncResult({
+      missionsRes,
+      requestsRes,
+      fieldRes,
+      prevField: field,
+      prevData: liveAwsData,
+      prevRequests: awsRequestsState.items,
+      siteId,
+    })
+    if (reconciled.expired) {
+      sessionExpiredHandler?.(401)
+      return { expired: true, stale: false, data: liveAwsData, requests: awsRequestsState.items, field, missionsOk: false, requestsOk: false, fieldOk: false, refreshError: 'Session expired' }
+    }
+    if (generation !== fieldGeneration.current) {
+      return {
+        expired: false,
+        stale: true,
+        data: liveAwsData,
+        requests: awsRequestsState.items,
+        field,
+        missionsOk: false,
+        requestsOk: false,
+        fieldOk: false,
+        refreshError: '',
+      }
+    }
+    setField(prev => (reconciled.fieldOk
+      ? reconciled.field
+      : { observations: prev.observations, events: prev.events, proposals: prev.proposals, status: 'error' }))
+    setLiveAwsData(prev => (reconciled.missionsOk ? reconciled.data : prev))
+    setAwsRequestsState(prev => (reconciled.requestsOk
+      ? { status: 'ready', items: siteId ? upsertSiteRequest(prev.items, siteId, requestsRes.value.requests ?? []) : (requestsRes.value.requests ?? []) }
+      : { status: 'error', items: prev.items }))
+    if (reconciled.clearPollError) setPollError(false)
+    if (!suppressRefreshBanner && missionsRes.status === 'rejected') {
       setAwsMessageWarn(true)
-      setAwsMessage('Refresh failed. Check missions before repeating a save. ' + missionsRes.reason.message)
+      setAwsMessage('Refresh failed. Check missions before repeating a save. ' + (missionsRes.reason?.message || ''))
     }
-    if (missionsRes.status === 'fulfilled') {
-      nextData = missionsRes.value
-      setLiveAwsData(nextData)
+    return {
+      expired: false,
+      stale: false,
+      data: reconciled.data,
+      requests: reconciled.requests,
+      field: reconciled.field,
+      missionsOk: reconciled.missionsOk,
+      requestsOk: reconciled.requestsOk,
+      fieldOk: reconciled.fieldOk,
+      refreshError: reconciled.refreshError,
     }
-    if (requestsRes.status === 'fulfilled') {
-      const fetched = requestsRes.value.requests ?? []
-      nextRequests = siteId ? upsertSiteRequest(awsRequestsState.items, siteId, fetched) : fetched
-      setAwsRequestsState({ status: 'ready', items: nextRequests })
-    } else {
-      setAwsRequestsState(prev => ({ status: 'error', items: prev.items }))
-    }
-    return { expired: false, data: nextData, requests: nextRequests }
   }
 
   async function handleRefreshAws(siteId) {
-    if (!isAwsMode || awsBusy) return
+    if (!isAwsMode || awsBusy) return null
     setAwsBusy(true)
     setAwsMessage('')
     setAwsMessageWarn(false)
     try {
-      await syncLiveAws(siteId ? { siteId } : {})
+      return await syncLiveAws(siteId ? { siteId } : {})
     } finally {
       setAwsBusy(false)
     }
@@ -368,16 +409,48 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
     if (name === 'Sites') setSelectedSiteId(null)
   }
 
-  function handleField(body) {
-    return mutateAwsMission(
-      () => fieldRequest(session.token, { ...body, clientRequestId: crypto.randomUUID() }),
-      body.action === 'verify' ? 'Approved for planning. Review the blanket request next.'
-        : body.action === 'create' ? 'Blanket request created from the approved count.'
-        : body.action === 'approveSite' ? 'Site approved. Review the original observation below.'
-        : ['reject', 'rejectSite'].includes(body.action) ? 'Rejection recorded. No demand changed.'
-        : body.action === 'keep' ? 'Decision recorded. Demand and custody unchanged.'
-          : 'Revision saved. Review remaining demand and reserve replacement bags separately.',
-    )
+  async function handleField(body) {
+    if (!sessionToken || awsBusy) return null
+    const handlesOwnRefresh = ['revise', 'keep'].includes(body.action)
+    const successText = body.action === 'verify' ? 'Approved for planning. Review the blanket request next.'
+      : body.action === 'create' ? 'Blanket request created from the verified count.'
+      : body.action === 'approveSite' ? 'Site approved. Review the original observation below.'
+      : ['reject', 'rejectSite'].includes(body.action) ? 'Rejection recorded. No demand changed.'
+      : body.action === 'keep' ? 'Decision recorded. Blanket request and custody unchanged.'
+        : 'Blanket request saved. Check remaining allocation under Plan a mission.'
+    const before = awsRequestsState.items.find(r => r.siteId === body.siteId)?.requestedQuantity ?? null
+    setAwsBusy(true)
+    setAwsMessage('')
+    setAwsMessageWarn(false)
+    try {
+      await fieldRequest(sessionToken, { ...body, clientRequestId: body.clientRequestId || crypto.randomUUID() })
+    } catch (error) {
+      if (error.status === 401) {
+        sessionExpiredHandler?.(error.status)
+        setAwsBusy(false)
+        return null
+      }
+      const synced = await syncLiveAws({ suppressRefreshBanner: handlesOwnRefresh })
+      setAwsMessageWarn(true)
+      setAwsMessage(error.message || 'Could not update blanket request.')
+      setAwsBusy(false)
+      return {
+        ok: false,
+        persisted: false,
+        uncertain: Boolean(error.uncertain),
+        message: error.message || 'Could not confirm the blanket request update.',
+        synced,
+      }
+    }
+    const synced = await syncLiveAws({ suppressRefreshBanner: handlesOwnRefresh })
+    if (!handlesOwnRefresh && synced.refreshError) {
+      setAwsMessageWarn(true)
+      setAwsMessage(`${successText} Refresh failed (${synced.refreshError}) — click Refresh records before making another change.`)
+    } else {
+      setAwsMessage(successText)
+    }
+    setAwsBusy(false)
+    return buildFieldWriteFeedback({ body, before, synced, successText })
   }
 
   function handleApproveAwsMission(mission) {
@@ -508,7 +581,14 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
 
       <main className="wrap phase1-main">
         {isAwsMode && <AskRelay role={session.role} navigate={openTab} />}
-        {isAwsMode && pollError && <p role="alert" className="notice warning">Automatic coverage refresh failed. Check current records before assigning stock.</p>}
+        {isAwsMode && pollError && (
+          <div role="alert" className="notice warning row wrap-actions">
+            <span>Automatic coverage refresh failed. Showing last loaded records — check before assigning stock.</span>
+            <button type="button" className="secondary compact-btn" disabled={awsBusy} onClick={() => handleRefreshAws(selectedSiteId || undefined)}>
+              {awsBusy ? 'Refreshing…' : 'Refresh now'}
+            </button>
+          </div>
+        )}
         {isAwsMode && scannedId && (() => {
           if (Object.hasOwn(liveAwsData?.retired ?? {}, scannedId)) return <p className="notice warning">
             Retired QR · Bag {bagCode(scannedId)} was repacked. Check replacement labels in Supplies.
@@ -596,7 +676,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
             key={selectedSiteId}
             fixture={session?.fixture}
             token={session?.token}
-            onExpired={session?.onExpired}
+            onExpired={sessionExpiredHandler}
             fieldStatus={field.status}
             onField={handleField}
             openSite={siteId => { setSelectedSiteId(siteId); window.scrollTo(0, 0) }}
@@ -666,10 +746,11 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
   )
 }
 
-export function VolunteerShell({ session }) {
+export function VolunteerShell({ session, onExpired }) {
   const [volunteerMenuOpen, setVolunteerMenuOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const volName = session.displayName || 'Volunteer'
+  const volunteerSession = onExpired ? { ...session, onExpired } : session
   return (
     <>
       <header className="topbar">
@@ -699,7 +780,7 @@ export function VolunteerShell({ session }) {
         </div>
       </header>
       <main className="wrap phase1-main">
-        <Pickups session={session} />
+        <Pickups session={volunteerSession} />
       </main>
       <AboutModal open={aboutOpen} isAwsMode={true} onClose={() => setAboutOpen(false)} />
     </>
@@ -747,16 +828,18 @@ export default function App() {
     return () => { active = false }
   }, [])
 
-  function onExpired() {
+  const onExpired = useCallback(() => {
     setError('Session expired. Sign in with the same account to keep this form. Review records before repeating a save.')
-  }
+  }, [])
 
   const [resuming, setResuming] = useState(false)
+  const [resumeTick, setResumeTick] = useState(0)
   async function resume() {
     setResuming(true)
     try {
       await resumeSession()
       setError('')
+      setResumeTick(n => n + 1)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -774,12 +857,19 @@ export default function App() {
     signIn().catch(() => setError('Allow session storage in your browser to sign in.'))
   }
 
-  if (session?.role === 'Volunteer') return <>{recovery}<VolunteerShell session={{ ...session, onExpired }} /></>
+  const stableSession = useMemo(
+    () => (session ? { ...session, onExpired } : null),
+    [session, onExpired],
+  )
 
-  if (session || demoPreview) {
+  if (stableSession?.role === 'Volunteer') return <>{recovery}<VolunteerShell session={stableSession} /></>
+
+  if (stableSession || demoPreview) {
     return (
       <>{recovery}<CoordinatorShell
-        session={session && { ...session, onExpired }}
+        session={stableSession}
+        onExpired={onExpired}
+        resumeTick={resumeTick}
         onExitPreview={() => setDemoPreview(false)}
         onResetDemo={() => setDemoState(createInitialDemoState(Date.now()))}
         demoState={demoState}

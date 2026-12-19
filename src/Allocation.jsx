@@ -1,26 +1,38 @@
 import { useMemo, useState } from 'react'
 import { allocationPlan, siteCoverage } from './coverage'
-import { bagCode } from './drift'
+import { bagCode, compareFieldAndRequest } from './drift'
 import { MissionLabel } from './PackageLabels'
 import { formatEvidenceStatus } from './operations'
 
-export function Coverage({ request, missions, verified, free, fromReport }) {
+export function Coverage({ request, missions, history = [], verified, free, fromReport }) {
   const c = siteCoverage(request, missions)
   if (!c) return <p className="notice warning">Coverage is changing. Refresh records before allocating.</p>
+  const comparison = compareFieldAndRequest(request, history.length ? history : (verified ? [verified] : []))
   return <div className="coverage-summary">
-    <div className="situation-grid">
-      <div className="situation-stat"><small>Approved blanket request</small><b>{request.requestedQuantity}</b>
-        <small>{fromReport ? 'Created from a coordinator-verified field report' : formatEvidenceStatus(request.evidenceStatus)}</small></div>
-      <div className="situation-stat"><small>Mission commitments</small><b>{c.committed}</b>
-        <small>{c.reserved} reserved · {c.transit} in transit</small></div>
-      <div className="situation-stat"><small>Reported distributions</small><b>{c.delivered}</b>
-        <small>Volunteer reports</small></div>
-      <div className="situation-stat"><small>Remaining uncovered demand</small><b>{c.unallocated}</b>
-        <small>Still needs a plan</small></div>
+    <div className="explain-box" role="region" aria-label="Field report versus approved blanket request">
+      <b>Field report vs. approved blanket request</b>
+      <div className="review-counts" style={{ marginTop: '8px' }}>
+        <div>Latest verified field count<strong>{comparison.verified ? comparison.verified.peopleLacking + (comparison.verified.peopleLacking === 1 ? ' person' : ' people') : 'No verified count'}</strong></div>
+        <div>Approved blanket request<strong>{request.requestedQuantity} {request.requestedQuantity === 1 ? 'blanket' : 'blankets'}</strong></div>
+      </div>
+      <p style={{ marginTop: '8px' }}>{comparison.summary}</p>
+      {comparison.unverifiedPending && (
+        <small>A newer unverified report of {comparison.latest.peopleLacking} {comparison.latest.peopleLacking === 1 ? 'person' : 'people'} is awaiting coordinator review.</small>
+      )}
     </div>
-    <p><b>{c.outstanding} awaiting handoff</b> · {c.committed} committed + {c.unallocated} uncovered.</p>
-    <small>Latest verified need · {verified ? verified.peopleLacking + ' people at observation' : 'No verified count'}.
-      {' '}Shared across all sites in this city · {free} free blankets.</small>
+
+    <div className="situation-grid" style={{ marginTop: '12px' }}>
+      <div className="situation-stat"><small>Approved blanket request</small><b>{request.requestedQuantity}</b>
+        <small>{fromReport ? 'Created from a verified field report' : formatEvidenceStatus(request.evidenceStatus)}</small></div>
+      <div className="situation-stat"><small>Assigned to missions</small><b>{c.committed}</b>
+        <small>{c.reserved} reserved at hubs · {c.transit} with volunteers</small></div>
+      <div className="situation-stat"><small>Reported handed off</small><b>{c.delivered}</b>
+        <small>Volunteer handoff reports</small></div>
+      <div className="situation-stat"><small>Still needs allocation</small><b>{c.unallocated}</b>
+        <small>Needs a mission plan</small></div>
+    </div>
+    <p><b>{c.outstanding} awaiting handoff</b> · {c.committed} assigned to missions + {c.unallocated} still needing allocation.</p>
+    <small>Shared city stock available across all hubs in this city · {free} free blankets.</small>
   </div>
 }
 

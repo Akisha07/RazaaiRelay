@@ -2,7 +2,7 @@ import { DateGroups } from './DateGroups'
 import { ReviewDecision } from './ReportInbox'
 import { Allocation, Coverage } from './Allocation'
 import { siteCoverage } from './coverage'
-import { DriftPanel, ObservationForm } from './FieldPanel'
+import { DriftPanel, ObservationForm, RevisionFeedbackBanner } from './FieldPanel'
 import { bagCode } from './drift'
 import { rememberSelection } from './draftRecovery'
 import { useEffect, useState } from 'react'
@@ -15,6 +15,7 @@ import {
   MAX_REQUEST_QUANTITY,
   eligibleBundles,
   formatEvidenceStatus,
+  reconcileUncertainUpdate,
   selectedCoverage,
   validateLinkedMissionSelection,
   validateRequestDraft,
@@ -111,6 +112,8 @@ export function SiteDetailView({
 
   const [selectedPointDetailId, setSelectedPointDetailId] = useState(null)
   const [feedback, setFeedback] = useState('')
+  const [revisionFeedback, setRevisionFeedback] = useState(null)
+  const [pendingRevisionOp, setPendingRevisionOp] = useState(null)
 
   if (!site) return null
 
@@ -318,6 +321,59 @@ export function SiteDetailView({
   const retained = siteEvents.find(ev => ev.action === 'keep' && ev.observationId === latestObs?.id &&
     ev.requestId === awsRequest?.requestId && ev.version === awsRequest?.version)
 
+  async function handleDriftSave(payload, explicitOp = null) {
+    if (!onField) return null
+    const signature = JSON.stringify(payload)
+    const op = explicitOp ?? (pendingRevisionOp?.signature === signature
+      ? pendingRevisionOp
+      : { signature, clientRequestId: newOperationId(), payload, before: awsRequest?.requestedQuantity ?? null })
+    if (!explicitOp && pendingRevisionOp?.signature !== signature) {
+      setPendingRevisionOp(op)
+    }
+    const res = await onField({ siteId, ...op.payload, clientRequestId: op.clientRequestId })
+    if (!res) return null
+    if (res.ok) {
+      setPendingRevisionOp(null)
+      setRevisionFeedback(res)
+      return res
+    }
+    if (res.uncertain) {
+      const reconciled = reconcileUncertainUpdate({ pendingOp: op, synced: res.synced, siteId: site.id })
+      if (reconciled) {
+        if (reconciled.resolved || !reconciled.canRetrySameId) setPendingRevisionOp(null)
+        setRevisionFeedback(reconciled.feedback)
+        return reconciled.feedback
+      }
+    }
+    if (!res.uncertain) setPendingRevisionOp(null)
+    setRevisionFeedback(res)
+    return res
+  }
+
+  async function handleCheckServerState() {
+    const synced = await onRefreshAwsSite?.(site.id)
+    if (!synced || synced.expired || synced.stale) return
+    if (pendingRevisionOp) {
+      const reconciled = reconcileUncertainUpdate({ pendingOp: pendingRevisionOp, synced, siteId: site.id })
+      if (reconciled) {
+        if (reconciled.resolved || !reconciled.canRetrySameId) setPendingRevisionOp(null)
+        setRevisionFeedback(reconciled.feedback)
+        return
+      }
+    }
+    if (revisionFeedback?.ok && revisionFeedback.refreshOk === false && synced.requestsOk) {
+      const updatedReq = synced.requests?.find(r => r.siteId === site.id) ?? null
+      setRevisionFeedback({
+        ...revisionFeedback,
+        requestsOk: true,
+        refreshOk: !synced.refreshError,
+        refreshError: synced.refreshError || '',
+        after: updatedReq?.requestedQuantity ?? revisionFeedback.after,
+        version: updatedReq?.version ?? revisionFeedback.version,
+      })
+    }
+  }
+
   const ageBandSum = obsForm.unknown
     ? null
     : Number(obsForm.band0to5 || 0) + Number(obsForm.band6to17 || 0) + Number(obsForm.band18to59 || 0) + Number(obsForm.band60plus || 0) + Number(obsForm.notRecorded || 0)
@@ -340,13 +396,18 @@ export function SiteDetailView({
         <div>
           <h2>{site.displayName}</h2>
           {isAwsMode && <div className="row wrap-actions">
-            <button className="secondary compact-btn" onClick={() => document.getElementById('section-request').scrollIntoView({ block: 'center' })}>
+            <button type="button" className="secondary compact-btn" onClick={() => document.getElementById(awsRequest ? 'delivery-review' : 'section-request')?.scrollIntoView({ block: 'center' })}>
               {awsRequest ? 'Update blanket request' : 'Create blanket request'}
             </button>
-            {awsRequest && <button className="secondary compact-btn" onClick={() => document.getElementById('delivery-review')?.scrollIntoView({ block: 'center' })}>
-              Review delivery plan
+            {awsRequest && <button type="button" className="secondary compact-btn" onClick={() => document.getElementById('section-plan')?.scrollIntoView({ block: 'start' })}>
+              Plan a mission
             </button>}
           </div>}
+          {isAwsMode && (
+            <small>
+              Workflow: <b>1. Field reports</b> record people counted → <b>3. Blanket request</b> sets the approved blanket target → <b>6. Missions</b> assign physical bags from hubs.
+            </small>
+          )}
           {site.cityId === 'mumbai' && <small>{isAwsMode && !fixture
             ? 'Mumbai physical logistics simulation · Real map coordinates and AWS transactions with fictional relief needs.'
             : 'Mumbai logistics simulation · Fictional relief needs.'} Weather is context only.</small>}
@@ -365,7 +426,7 @@ export function SiteDetailView({
               <h3 id="section-situation">1. Field observations</h3>
               <span className="pill neutral-pill">{isAwsMode ? 'Field reports' : 'Local demo only'}</span>
             </div>
-            <small>{isAwsMode ? 'Coordinator review and report age are separate. Reviews may be by the reporter.' : 'Immutable local field snapshots'}</small>
+            <small>{isAwsMode ? 'People counted on site. Submitting or verifying a report never changes blanket requests or mission bags by itself.' : 'Immutable local field snapshots'}</small>
           </div>
           <div className="row wrap-actions">
             {!isAwsMode && latestObs && latestObs.verification === 'Unverified' && (
@@ -678,11 +739,11 @@ export function SiteDetailView({
 
             {awsRequest ? (
               <div className="phase1-stack">
-                <Coverage request={awsRequest} missions={liveAwsData.missions} free={totalAwsFree}
+                <Coverage request={awsRequest} missions={liveAwsData.missions} history={history} free={totalAwsFree}
                   fromReport={siteEvents.some(e => e.action === 'create' && e.requestId === awsRequest.requestId && e.observationId)}
                   verified={history.find(o => o.verification === 'Verified')} />
                 <small>
-                  Recorded {formatIstTimestamp(new Date(awsRequest.createdAt)) ?? awsRequest.createdAt}. Review delivery plan checks whether new evidence calls for a change to existing assignments.
+                  Request recorded {formatIstTimestamp(new Date(awsRequest.createdAt)) ?? awsRequest.createdAt}. Use Section 4 (Update blanket request) below to change this target or review how missions are affected.
                 </small>
                 {awsRequest.deliverBy && <small>Deliver by {formatIstTimestamp(new Date(awsRequest.deliverBy))}</small>}
               </div>
@@ -769,11 +830,33 @@ export function SiteDetailView({
         )}
       </section>
 
-      {isAwsMode && fieldStatus === 'ready' && awsRequestsStatus === 'ready' && awsRequest && (
+      {isAwsMode && (fieldStatus === 'ready' && awsRequestsStatus === 'ready' && awsRequest ? (
         <DriftPanel key={[awsRequest.version, latestObs?.id, latestObs?.verification, freshness?.bucket].join(':')}
           request={awsRequest} retained={retained} history={history} data={liveAwsData} requests={liveAwsRequests}
-          busy={awsBusy} save={body => onField({ siteId, ...body })} freshness={freshness} openSite={openSite} sites={extraSites} />
-      )}
+          busy={awsBusy}
+          save={body => handleDriftSave(body)}
+          pendingOp={pendingRevisionOp}
+          revisionFeedback={revisionFeedback}
+          onClearFeedback={() => setRevisionFeedback(null)}
+          onClearPendingOp={() => setPendingRevisionOp(null)}
+          onRetryPendingOp={op => handleDriftSave(op.payload, op)}
+          onPlanMission={() => document.getElementById('section-plan')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          onRefreshSite={handleCheckServerState}
+          freshness={freshness} openSite={openSite} sites={extraSites} />
+      ) : revisionFeedback && (
+        <section id="delivery-review" className="card panel delivery-review" aria-labelledby="review-title">
+          <h3 id="review-title">4. Update blanket request</h3>
+          <RevisionFeedbackBanner
+            feedback={revisionFeedback}
+            request={awsRequest}
+            pendingOp={pendingRevisionOp}
+            busy={awsBusy}
+            onRetry={op => handleDriftSave(op.payload, op)}
+            onCheckServer={handleCheckServerState}
+            onPlanMission={() => document.getElementById('section-plan')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          />
+        </section>
+      ))}
 
       {/* SECTION 4: SUPPLIES THAT COULD COVER THIS */}
       <section className="card panel" aria-labelledby="section-supplies">

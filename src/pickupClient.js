@@ -82,7 +82,7 @@ let auth
 function claims(token) {
   try {
     const segment = token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')
-    return JSON.parse(atob(segment))
+    return JSON.parse(atob(segment.padEnd(Math.ceil(segment.length / 4) * 4, '=')))
   } catch { return {} }
 }
 

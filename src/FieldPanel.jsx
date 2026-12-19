@@ -106,9 +106,93 @@ export function ObservationForm({ places, token, onExpired, siteId, onSaved, onC
 
 const bags = tasks => tasks.map(t => bagCode(t.bundleId) + ' (' + t.blankets + ')').join(' + ')
 
-export function DriftPanel({ request, retained, history, data, requests, busy, save, freshness, openSite, sites }) {
+export function RevisionFeedbackBanner({
+  feedback,
+  request = null,
+  pendingOp = null,
+  busy = false,
+  onRetry,
+  onCheckServer,
+  onPlanMission,
+}) {
+  if (!feedback) return null
+  return (
+    <div className={'notice' + (feedback.ok ? '' : ' warning')} role={feedback.ok ? 'status' : 'alert'}>
+      {feedback.ok ? (
+        <div>
+          <b>Saved on server:</b>{' '}
+          {feedback.action === 'keep'
+            ? (feedback.requestsOk && feedback.after !== null
+              ? `Kept approved blanket request at ${feedback.after} blankets.`
+              : 'Recorded keeping the existing blanket request.')
+            : !feedback.requestsOk
+              ? `Blanket request update was accepted by the server${feedback.requestedTarget != null ? ` (${feedback.requestedTarget} blankets requested)` : ''}, but updated totals could not be retrieved right now.`
+              : feedback.before !== null && feedback.after !== null && feedback.before !== feedback.after
+                ? `Updated blanket request from ${feedback.before} to ${feedback.after} blankets.`
+                : feedback.after !== null
+                  ? `Blanket request confirmed at ${feedback.after} blankets.`
+                  : 'Updated blanket request.'}
+          {feedback.cancelledCount > 0 && ` Cancelled ${feedback.cancelledCount} unclaimed ${feedback.cancelledCount === 1 ? 'mission' : 'missions'} and returned bags to free stock.`}
+          {feedback.refreshOk === false && (
+            <p className="notice warning" style={{ marginTop: '8px' }} role="alert">
+              Refreshing updated missions or reports failed ({feedback.refreshError || 'check records'}). Click Refresh records before planning — do not re-submit this update.
+            </p>
+          )}
+          <div className="row wrap-actions" style={{ marginTop: '8px' }}>
+            {feedback.refreshOk === false && onCheckServer && (
+              <button type="button" className="secondary compact-btn" disabled={busy} onClick={onCheckServer}>
+                Refresh records
+              </button>
+            )}
+            {feedback.requestsOk && request?.uncoveredQuantity > 0 && onPlanMission && (
+              <button type="button" className="compact-btn" onClick={onPlanMission}>
+                Plan a mission ({request.uncoveredQuantity} still needing allocation)
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div>
+          <b>{feedback.superseded ? 'Records changed on server:' : 'Update not confirmed:'}</b> {feedback.message}
+          {feedback.uncertain && pendingOp && (
+            <div className="row wrap-actions" style={{ marginTop: '8px' }}>
+              <button type="button" className="compact-btn" disabled={busy} onClick={() => onRetry?.(pendingOp)}>
+                Retry same update
+              </button>
+              {onCheckServer && (
+                <button type="button" className="secondary compact-btn" disabled={busy} onClick={onCheckServer}>
+                  Check server state
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function DriftPanel({
+  request,
+  retained,
+  history,
+  data,
+  requests,
+  busy,
+  save,
+  freshness,
+  openSite,
+  sites,
+  pendingOp = null,
+  revisionFeedback = null,
+  onClearFeedback,
+  onClearPendingOp,
+  onRetryPendingOp,
+  onPlanMission,
+  onRefreshSite,
+}) {
   const [latest] = history
-  const [verified, prior] = history.filter(o => o.verification === 'Verified')
+  const [verified] = history.filter(o => o.verification === 'Verified')
   const change = drift(request, latest)
   const [input, setInput] = useState(String(retained ? request.requestedQuantity : change?.target ?? request.requestedQuantity))
   const currentDeadline = request.deliverBy
@@ -118,103 +202,197 @@ export function DriftPanel({ request, retained, history, data, requests, busy, s
   const [confirmed, setConfirmed] = useState(false)
   const target = input === '' ? NaN : Number(input)
   const plan = adjustment(request, data, target, requests)
-  const uncertain = latest && (latest.beforeHandoff || latest.verification !== 'Verified' || freshness.bucket !== 'Fresh')
+  const uncertain = latest && (latest.beforeHandoff || latest.verification !== 'Verified' || freshness?.bucket !== 'Fresh')
   const changed = target !== request.requestedQuantity || Boolean(deadline && deadline !== currentDeadline)
   const lockedMissions = plan.active.filter(m => m.tasks.some(t => t.state !== 'AVAILABLE'))
   const committed = plan.active.flatMap(m => m.tasks).filter(t => t.state !== 'DELIVERED')
   const protectedTasks = committed.filter(t => ['PICKED_UP', 'CLAIMED'].includes(t.state))
   const cancellations = plan.active.filter(m => plan.ids?.includes(m.missionId))
+  const releasedBlankets = cancellations.reduce((n, m) => n + m.tasks.reduce((s, t) => s + t.blankets, 0), 0)
   const blocked = lockedMissions.some(m => m.tasks.some(t => t.state === 'AVAILABLE'))
+
+  const hasUnresolvedFeedback = Boolean(revisionFeedback && (!revisionFeedback.ok || revisionFeedback.refreshOk === false))
   const reset = () => {
     setInput(String(request.requestedQuantity))
     setDeadline(currentDeadline)
     setConfirmed(false)
     setKeeping(Boolean(change))
+    onClearPendingOp?.()
+    onClearFeedback?.()
   }
+
+  function buildRevisePayload() {
+    return {
+      ...(deadline && deadline !== currentDeadline && { deliverBy: new Date(deadline + '+05:30').toISOString() }),
+      action: 'revise',
+      requestId: request.requestId,
+      expectedRequestVersion: request.version,
+      observationId: latest?.id ?? null,
+      requestedQuantity: target,
+      cancelMissionIds: plan.ids,
+    }
+  }
+
   function approve() {
-    save({ ...(deadline && deadline !== currentDeadline && { deliverBy: new Date(deadline + '+05:30').toISOString() }),
-      action: 'revise', requestId: request.requestId, expectedRequestVersion: request.version,
-      observationId: latest?.id ?? null, requestedQuantity: target, cancelMissionIds: plan.ids })
+    save(buildRevisePayload())
   }
-  const [expanded, setExpanded] = useState(false)
-  if ((!change || retained) && !expanded) return <section id="delivery-review" className="card panel">
-    <p>{retained ? 'Coordinator kept the current request.' : latest?.beforeHandoff ? 'Recount needed after distribution.' :
-      latest?.verification === 'Rejected' ? 'Report rejected. Request unchanged.' : latest ? 'No change in requested need.' : 'No report to compare yet.'}</p>
-    <button className="secondary compact-btn" onClick={() => setExpanded(true)}>Update blanket request</button>
-  </section>
+
+  const [expanded, setExpanded] = useState(() => Boolean((change && !retained) || revisionFeedback))
+
+  if (!expanded) {
+    return <section id="delivery-review" className="card panel delivery-review">
+      <div className="row section-title">
+        <div>
+          <h3>4. Update blanket request</h3>
+          <small>{retained ? 'Coordinator kept the current request (' + request.requestedQuantity + ' blankets).' :
+            latest?.beforeHandoff ? 'A handoff happened after the latest report. Current request is ' + request.requestedQuantity + ' blankets.' :
+            latest?.verification === 'Rejected' ? 'Latest field report was rejected. Current request remains ' + request.requestedQuantity + ' blankets.' :
+            change ? 'Latest field count (' + latest.peopleLacking + ' people) differs from open request (' + request.outstandingQuantity + ' awaiting handoff).' :
+            latest ? 'Approved request (' + request.requestedQuantity + ' blankets) matches the current count.' :
+            'Current approved request is ' + request.requestedQuantity + ' blankets (no verified report to compare yet).'}</small>
+        </div>
+        <button type="button" className="secondary compact-btn" onClick={() => setExpanded(true)}>Update blanket request</button>
+      </div>
+      {(hasUnresolvedFeedback || revisionFeedback?.ok) && (
+        <RevisionFeedbackBanner
+          feedback={revisionFeedback}
+          request={request}
+          pendingOp={pendingOp}
+          busy={busy}
+          onRetry={onRetryPendingOp}
+          onCheckServer={onRefreshSite}
+          onPlanMission={onPlanMission}
+        />
+      )}
+    </section>
+  }
+
+  const stillToAssignAfter = Number.isSafeInteger(target) ? Math.max(0, target - request.deliveredQuantity - (plan.after ?? 0)) : null
+
   return <section id="delivery-review" className="card panel delivery-review" aria-labelledby="review-title">
-    <h3 id="review-title">{change && !uncertain ? 'Need changed — review delivery plan' :
-      change ? 'New count — confirm the reported need' : 'Review delivery plan'}</h3>
-    <div className="review-counts">
-      <div>Previous verified need<strong>{prior ? prior.peopleLacking + ' people' : 'No previous count'}</strong></div>
-      <div>Latest verified need<strong>{verified ? verified.peopleLacking + ' people' : 'Awaiting verification'}</strong></div>
+    <div className="row section-title">
+      <div>
+        <h3 id="review-title">4. Update blanket request</h3>
+        <small>Change this site&apos;s approved blanket target. Field reports record people counted; missions reserve bags separately.</small>
+      </div>
     </div>
-    {change && <p role="status">{latest.verification === 'Verified' ? 'Verified count' : 'Unverified report'} · {latest.peopleLacking} people.
-      {' '}That is {Math.abs(change.difference)} {change.difference > 0 ? 'fewer' : 'more'} than the {request.outstandingQuantity} {request.outstandingQuantity === 1 ? 'blanket' : 'blankets'} awaiting handoff.</p>}
+
+    <RevisionFeedbackBanner
+      feedback={revisionFeedback}
+      request={request}
+      pendingOp={pendingOp}
+      busy={busy}
+      onRetry={onRetryPendingOp}
+      onCheckServer={onRefreshSite}
+      onPlanMission={onPlanMission}
+    />
+
+    <div className="review-counts">
+      <div>Old blanket request<strong>{request.requestedQuantity} blankets</strong>
+        <small>{request.deliveredQuantity} handed off · {request.outstandingQuantity} awaiting handoff</small></div>
+      <div>Proposed blanket request<strong>{Number.isSafeInteger(target) ? target + ' blankets' : 'Enter whole number'}</strong>
+        <small>{verified ? `Latest verified count: ${verified.peopleLacking} people` : 'No verified field count yet'}</small></div>
+    </div>
+
+    {change && <p role="status">
+      {latest.verification === 'Verified' ? 'Latest verified count' : 'Latest unverified report'}: <b>{latest.peopleLacking} people</b>.{' '}
+      Approved blanket request is currently <b>{request.requestedQuantity} blankets</b> ({request.outstandingQuantity} awaiting handoff).
+    </p>}
     {retained && <p className="notice">{retained.text}</p>}
-    {latest?.beforeHandoff ? <p className="notice warning">A handoff happened after this report. Get a new count before revising need.</p> :
-      uncertain && <p className="notice warning">Check this count with the field team first. The latest report is {latest.verification.toLowerCase()} · {freshness.label}.</p>}
+    {latest?.beforeHandoff ? <p className="notice warning">A handoff happened after the latest report. Collect a newer field count before lowering the request.</p> :
+      uncertain && <p className="notice warning">Check with the field team before relying on this count — latest report is {latest.verification.toLowerCase()} ({freshness?.label}).</p>}
+
     <div className="review-pair">
       <div>
         <h4>Current plan</h4>
         <strong>{request.requestedQuantity} blankets requested</strong>
-        <p>Existing committed packages</p>
-        <b>{committed.length ? bags(committed) : 'None'}</b>
-        <p>Packages protected by custody</p>
-        <b>{protectedTasks.length ? protectedTasks.map(t => bagCode(t.bundleId) + (t.state === 'CLAIMED' ? ' · claimed' : ' · collected')).join(', ') : 'None'}</b>
-        {blocked && <small>Other bags on the same mission must stay with it, even if unclaimed.</small>}
+        <p>{committed.length ? `${committed.reduce((s, t) => s + t.blankets, 0)} blankets assigned to missions` : 'No blankets currently assigned to missions'}</p>
+        <p>{protectedTasks.length
+          ? `${protectedTasks.reduce((s, t) => s + t.blankets, 0)} blankets protected in volunteer custody (claimed or collected)`
+          : 'No claimed or collected bags blocking changes'}</p>
+        {blocked && <small>Unclaimed bags on the same mission as a claimed/collected bag must remain on that mission.</small>}
       </div>
       <div>
-        <h4>Proposed action</h4>
+        <h4>What this change would do</h4>
         {plan.error ? <p role="alert">{plan.error}</p> : <>
-          <strong>{changed ? 'Update request to ' + target + ' blankets' : 'Keep the current request'}</strong>
-          {cancellations.length ? <>
-            <p>Cancel {cancellations.length} whole {cancellations.length === 1 ? 'mission' : 'missions'} and return all listed bags to shared stock.</p>
-            {cancellations.map(m => <b key={m.missionId}>{bags(m.tasks)}</b>)}
-          </> : <p>Keep all existing assignments.</p>}
-          <p>{plan.after} stay committed · {target - request.deliveredQuantity - plan.after} still to assign.</p>
-          {plan.rebook.total > 0 && <small>Next, reserve {bags(plan.rebook.bundles)} under Plan a mission. Approval here does not reserve replacement bags.</small>}
+          <strong>{changed ? `${request.requestedQuantity} → ${target} blankets` : `Keep ${request.requestedQuantity} blankets`}</strong>
+          {cancellations.length ? (
+            <p>Cancels <b>{cancellations.length}</b> unclaimed {cancellations.length === 1 ? 'mission' : 'missions'} ({releasedBlankets} blankets return to shared free stock).</p>
+          ) : (
+            <p>Keeps all existing missions and bag assignments unchanged.</p>
+          )}
+          <p>After update: <b>{plan.after}</b> assigned · <b>{stillToAssignAfter}</b> still needing allocation{request.deliveredQuantity > 0 ? ` · ${request.deliveredQuantity} already handed off` : ''}.</p>
+          {plan.rebook.total > 0 && <small>Next step after saving: reserve replacement bags in Section 6 (Plan a mission). Saving this request never reserves stock automatically.</small>}
         </>}
       </div>
     </div>
-    <small>Only whole missions with every bag unclaimed can be cancelled. Claimed, collected and handed-off bags cannot be redirected.</small>
+
     <details>
-      <summary>Package accounting and mission eligibility</summary>
-      <p>At hubs · {plan.reserved} reserved, including {plan.claimed} claimed. With volunteers · {plan.collected}. Reported handoffs · {request.deliveredQuantity}.</p>
-      <p>Shared free city stock · {plan.free} blankets available to all sites.</p>
+      <summary>Package accounting and mission details (optional)</summary>
+      <p>Current mission packages: {committed.length ? bags(committed) : 'None'}.</p>
+      <p>Protected custody packages: {protectedTasks.length ? protectedTasks.map(t => bagCode(t.bundleId) + (t.state === 'CLAIMED' ? ' · claimed' : ' · collected')).join(', ') : 'None'}.</p>
+      <p>At hubs · {plan.reserved} reserved (including {plan.claimed} claimed). With volunteers · {plan.collected}. Reported handoffs · {request.deliveredQuantity}. Shared city free stock · {plan.free} blankets.</p>
       {plan.active.map(m => <p key={m.missionId}>{bags(m.tasks)} · {m.tasks.every(t => t.state === 'AVAILABLE')
-        ? 'Whole mission eligible for cancellation' : 'Cannot cancel this mission'}</p>)}
+        ? 'Whole mission eligible for cancellation' : 'Locked · cannot cancel this mission'}</p>)}
+      {!plan.error && plan.options?.length > 0 && <>
+        <p><b>Other sites in {request.cityId === 'mumbai' ? 'Mumbai' : 'Delhi'} needing free stock:</b></p>
+        {plan.options.map(o => <div key={o.siteId} className="row wrap-actions">
+          <span>{bags(o.bundles)} → {getReliefSite(o.siteId, sites)?.name ?? o.siteId} · {o.total} blankets</span>
+          <button type="button" className="secondary compact-btn" disabled={busy || changed || (plan.rebook?.total ?? 0) > 0} onClick={() => openSite(o.siteId)}>Review site</button>
+        </div>)}
+      </>}
     </details>
-    <h4>Safe actions available to the coordinator</h4>
+
     <div className="inline-subform">
-      <label>Proposed total request, including {request.deliveredQuantity} reported handoffs<input type="number" min="0" max="100000" value={input} onChange={e => { setInput(e.target.value); setConfirmed(false) }} /></label>
-      <label>Deliver by (IST, optional){currentDeadline && ' · current ' + currentDeadline.replace('T', ' ')}
-        <input type="datetime-local" max="9999-12-31T23:59" value={deadline} onChange={e => { setDeadline(e.target.value); setConfirmed(false) }} />
+      <label>New total blanket request (includes {request.deliveredQuantity} reported handoffs)
+        <input type="number" min="0" max="100000" value={input} onChange={e => {
+          setInput(e.target.value)
+          setConfirmed(false)
+          onClearPendingOp?.()
+          if (!hasUnresolvedFeedback) onClearFeedback?.()
+        }} />
       </label>
-      {plan.error ? <button className="secondary" disabled={busy} onClick={reset}>Keep current request</button> : <>
+      <label>Deliver by (IST, optional){currentDeadline && ' · current ' + currentDeadline.replace('T', ' ')}
+        <input type="datetime-local" max="9999-12-31T23:59" value={deadline} onChange={e => {
+          setDeadline(e.target.value)
+          setConfirmed(false)
+          onClearPendingOp?.()
+          if (!hasUnresolvedFeedback) onClearFeedback?.()
+        }} />
+      </label>
+      {plan.error ? (
+        <div className="row wrap-actions">
+          <button type="button" className="secondary" disabled={busy} onClick={reset}>Keep current ({request.requestedQuantity} blankets)</button>
+        </div>
+      ) : <>
         {changed && <>
-          {uncertain && <label className="checkbox-inline"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I confirmed the proposed demand with the field team.</label>}
+          {uncertain && <label className="checkbox-inline"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I confirmed this blanket target with the field team.</label>}
           <div className="row wrap-actions">
-            <button disabled={busy || (uncertain && !confirmed) || (deadline && !Number.isFinite(Date.parse(deadline + '+05:30')))} onClick={approve}>{plan.ids.length ? 'Approve revision and cancel listed missions' : 'Approve request revision'}</button>
-            <button className="secondary" disabled={busy} onClick={reset}>Keep current request</button>
+            <button type="button" disabled={busy || (uncertain && !confirmed) || (deadline && !Number.isFinite(Date.parse(deadline + '+05:30')))} onClick={approve}>
+              {busy ? 'Saving…' : plan.ids?.length
+                ? `Update blanket request & cancel ${cancellations.length} unclaimed ${cancellations.length === 1 ? 'mission' : 'missions'}`
+                : 'Update blanket request'}
+            </button>
+            <button type="button" className="secondary" disabled={busy} onClick={reset}>Cancel edits</button>
           </div>
         </>}
-        {keeping && !changed && <form onSubmit={e => {
+        {!changed && <div className="row wrap-actions">
+          {latest && <button type="button" className="secondary compact-btn" disabled={busy} onClick={() => setKeeping(v => !v)}>
+            {keeping ? 'Hide keep-reason' : `Log keeping ${request.requestedQuantity} blankets`}
+          </button>}
+          <button type="button" className="secondary compact-btn" disabled={busy} onClick={() => {
+            setExpanded(false)
+            if (!hasUnresolvedFeedback) onClearFeedback?.()
+          }}>Collapse</button>
+        </div>}
+        {keeping && !changed && latest && <form onSubmit={e => {
           e.preventDefault()
           save({ action: 'keep', requestId: request.requestId, expectedRequestVersion: request.version,
             observationId: latest.id, reason: new FormData(e.currentTarget).get('reason') })
         }}>
-          <label>Why retain this count?<input name="reason" required maxLength={500} /></label>
-          <button disabled={busy}>Save decision</button>
+          <label>Reason for keeping {request.requestedQuantity} blankets<input name="reason" required maxLength={500} /></label>
+          <button disabled={busy}>{busy ? 'Saving…' : 'Save decision'}</button>
         </form>}
-        {plan.options.length > 0 && <details>
-          <summary>Other sites that could use the same free bags</summary>
-          <small>These are alternatives. Each bag can be reserved once.</small>
-          {plan.options.map(o => <div key={o.siteId} className="row wrap-actions">
-          <span>{bags(o.bundles)} → {getReliefSite(o.siteId, sites)?.name ?? o.siteId} · {o.total} blankets</span>
-          <button className="secondary compact-btn" disabled={busy || changed || plan.rebook.total > 0} onClick={() => openSite(o.siteId)}>Review site</button>
-        </div>)}
-        </details>}
       </>}
     </div>
   </section>

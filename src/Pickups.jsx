@@ -1,3 +1,4 @@
+import { AskRelay } from './AskRelay'
 import { DateGroups } from './DateGroups'
 import { CITY_WEATHER_LOCATIONS, RELIEF_SITES, getReliefSite, directionsUrl, straightLineKm } from './geography'
 import { getFreshness } from './reliefDomain'
@@ -214,6 +215,7 @@ export function Pickups({ session }) {
 
   return (
     <div className="operations">
+      <AskRelay role={session.role} navigate={setTab} />
       <nav className="vol-tabs" aria-label="Volunteer">
         {['Tasks', 'Report', 'History', 'Profile'].map(name => <button key={name} aria-pressed={tab === name}
           className={tab === name ? '' : 'secondary'} onClick={() => setTab(name)}>{name}</button>)}

@@ -1,3 +1,4 @@
+import { AskRelay } from './AskRelay'
 import { Intake } from './Intake'
 import {
   resumeSession,
@@ -361,6 +362,12 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
     }
   }
 
+  function openTab(name) {
+    setTab(name)
+    if (name === 'Field reports') handleRefreshAws()
+    if (name === 'Sites') setSelectedSiteId(null)
+  }
+
   function handleField(body) {
     return mutateAwsMission(
       () => fieldRequest(session.token, { ...body, clientRequestId: crypto.randomUUID() }),
@@ -425,11 +432,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
                   type="button"
                   aria-current={tab === name && !(name === 'Sites' && selectedSiteId) ? 'page' : tab === name ? 'true' : undefined}
                   className={tab === name ? 'tab-btn active' : 'tab-btn'}
-                  onClick={() => {
-                    setTab(name)
-                    if (name === 'Field reports') handleRefreshAws()
-                    if (name === 'Sites') setSelectedSiteId(null)
-                  }}
+                  onClick={() => openTab(name)}
                 >
                   {name}
                 </button>
@@ -504,6 +507,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       </div>
 
       <main className="wrap phase1-main">
+        {isAwsMode && <AskRelay role={session.role} navigate={openTab} />}
         {isAwsMode && pollError && <p role="alert" className="notice warning">Automatic coverage refresh failed. Check current records before assigning stock.</p>}
         {isAwsMode && scannedId && (() => {
           if (Object.hasOwn(liveAwsData?.retired ?? {}, scannedId)) return <p className="notice warning">

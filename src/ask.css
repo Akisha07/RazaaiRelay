@@ -1,0 +1,15 @@
+.ask-relay { display:flex; justify-content:flex-end; margin:0 0 10px; }
+.ask-relay dialog { width:min(440px,94vw); max-height:88dvh; overflow:auto; border:1px solid var(--line); border-radius:18px; color:#17313d; padding:20px; box-shadow:0 12px 55px #10283340; overflow-wrap:anywhere; }
+.ask-relay dialog::backdrop { background:#0d263866; }
+.ask-relay h2 { margin:0; font-size:1.14rem; }
+.ask-relay .ask-subtitle { margin:2px 0 0; font-size:.82rem; color:#46566b; }
+.ask-relay small { color:#076760; font-weight:650; }
+.ask-relay p, .ask-relay li { font-size:.92rem; line-height:1.55; margin:10px 0; }
+.ask-relay .ask-question { background:#086760; color:white; padding:10px 14px; border-radius:14px 14px 3px 14px; margin-left:auto; width:fit-content; }
+.ask-relay .ask-reply { background:#eff6f6; padding:14px; border-radius:3px 14px 14px; }
+.ask-relay ol { padding-left:20px; margin:8px 0; }
+.ask-relay form { display:flex; gap:8px; margin:14px 0; }
+.ask-relay input { min-width:0; flex:1; font-size:16px; }
+.ask-relay summary { cursor:pointer; font-weight:650; color:#076760; }
+.ask-relay details button { text-align:left; margin:7px 5px 0 0; white-space:normal; }
+@media(max-width:480px) { .ask-relay dialog { padding:14px; } }

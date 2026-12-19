@@ -28,6 +28,7 @@ For example, a six-blanket mission for Worli can be released when verified deman
 | Supplies | Team, regional and historical views, collection points, available bags and volunteer-reported delivery history |
 | Missions | Draft reservation, approval, eligible cancellation, bag labels, custody status and deadlines |
 | Volunteer | Field reports, pickup claims, release before collection, collection, problem reporting, location-supported or manual arrival, handoff and history |
+| Sahaya | Your RazaaiRelay Guide (`src/AskRelay.jsx`) for English, हिंदी and Hinglish workflow navigation (`Guided help · No AI calls`; steps and workspace links only) |
 
 Stock is counted once. **Free** is unassigned. **Reserved** includes drafts, open pickups and uncollected claims. **With volunteers** begins at physical collection. **Delivered** means the volunteer reported a handoff. Delivery transfers quantity from active coverage to delivered quantity in the same transaction as the bag and history update. Arrival alone never changes stock.
 

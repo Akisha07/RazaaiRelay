@@ -100,7 +100,10 @@ test('Sahaya guide preserves user-facing identity, docked panel, grouped suggest
     'Need help? Ask Sahaya',
     "Hi, I&apos;m Sahaya! 👋 I can help you navigate RazaaiRelay. Ask me in English, हिंदी, or Hinglish.",
     'Step-by-step guidance · {role}',
+    '/sahaya-mascot.png',
+    'alt=""',
   ]) assert.ok(ui.includes(text), text)
+  readFileSync(new URL('../public/sahaya-mascot.png', import.meta.url))
   assert.doesNotMatch(ui, /Ask RazaaiRelay|showModal\(/)
   assert.doesNotMatch(ui, /\bfetch\s*\(/)
   assert.ok(

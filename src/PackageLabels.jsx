@@ -33,6 +33,7 @@ export function MissionLabel({ task, point, mission }) {
       <button className="secondary compact-btn" onClick={copy}>Copy QR link</button>
       <button className="compact-btn" onClick={printOne}>Print this package label</button>
     </div>
+    <small>Copies the permanent package link (<code>#bundle=...</code>) so a volunteer loads the current AWS destination after signing in; not independent delivery verification.</small>
     {message && <small role="status">{message}</small>}
     {print && createPortal(<article className="bag-label single-print">
       <div><strong>FICTIONAL DEMO · {mission?.state ?? 'FREE AT HUB'}</strong>

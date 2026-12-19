@@ -11,8 +11,9 @@ export function Pin({ city, coords, select, color }) {
   useEffect(() => {
     let closed = false
     let view
+    let ro
     Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')]).then(([L]) => {
-      if (closed) return
+      if (closed || !node.current) return
       const centre = city === 'mumbai' ? [19.07, 72.88] : [28.65, 77.22]
       view = L.map(node.current, { scrollWheelZoom: false }).setView(centre, 11)
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -21,8 +22,13 @@ export function Pin({ city, coords, select, color }) {
       const marker = L.circleMarker(centre, { color, fillOpacity: 0.9 })
       setMap({ view, marker })
       view.on('click', ({ latlng }) => select([latlng.lat.toFixed(6), latlng.lng.toFixed(6)]))
+      requestAnimationFrame(() => !closed && view.invalidateSize())
+      if (typeof ResizeObserver !== 'undefined' && node.current) {
+        ro = new ResizeObserver(() => !closed && view.invalidateSize())
+        ro.observe(node.current)
+      }
     }).catch(() => { if (!closed) setError(true) })
-    return () => { closed = true; view?.remove() }
+    return () => { closed = true; ro?.disconnect(); view?.remove() }
   }, [city, color, select])
   useEffect(() => {
     if (!map) return
@@ -32,7 +38,7 @@ export function Pin({ city, coords, select, color }) {
     view.panTo([lat, lon])
   }, [map, valid, lat, lon])
   return <>
-    <div ref={node} style={{ height: 225, isolation: 'isolate' }} />
+    <div ref={node} style={{ width: '100%', height: 225, minHeight: 225, isolation: 'isolate' }} />
     {error && <small>Map incomplete. Use coordinates or device location.</small>}
   </>
 }

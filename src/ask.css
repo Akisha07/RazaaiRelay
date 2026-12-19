@@ -85,9 +85,30 @@
   outline-offset: 2px;
 }
 
+.sahaya-mascot-badge {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #ffffff;
+  padding: 2px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(15, 36, 48, 0.16);
+}
+
+.sahaya-mascot-badge.in-header {
+  background: #ffffff;
+  border: 1px solid #d7e2e7;
+  padding: 2px;
+}
+
 .sahaya-mascot {
   flex-shrink: 0;
   display: block;
+}
+
+.sahaya-mascot-img {
+  object-fit: contain;
+  border-radius: 999px;
 }
 
 .sahaya-panel {

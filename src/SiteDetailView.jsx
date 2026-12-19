@@ -427,6 +427,10 @@ export function SiteDetailView({
               <span className="pill neutral-pill">{isAwsMode ? 'Field reports' : 'Local demo only'}</span>
             </div>
             <small>{isAwsMode ? 'People counted on site. Submitting or verifying a report never changes blanket requests or mission bags by itself.' : 'Immutable local field snapshots'}</small>
+            <details className="concept-help">
+              <summary>Verified count vs blanket request</summary>
+              <p>A verified observation means a coordinator reviewed the reported people count and exposure. The approved blanket request (Section 3) remains a separate planning target until you create or revise it.</p>
+            </details>
           </div>
           <div className="row wrap-actions">
             {!isAwsMode && latestObs && latestObs.verification === 'Unverified' && (

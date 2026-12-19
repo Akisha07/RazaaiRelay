@@ -9,7 +9,7 @@ import { ObservationForm } from './FieldPanel'
 import { bagCode } from './drift'
 import { useState, useEffect } from 'react'
 import { Icon } from './Art'
-import { openBundleActions, pickupRequest, scannedLabel, scannedBundle } from './pickupClient'
+import { openBundleActions, pickupRequest, scannedLabel, scannedBundle, tokenDisplayName } from './pickupClient'
 import { CollectionStep, DestinationStep } from './CustodySteps'
 import { volunteerTasks, custodyStage, arrivalLabel } from './operations'
 import { useOperations } from './useOperations'
@@ -223,10 +223,25 @@ export function Pickups({ session }) {
       <div hidden={tab !== 'Report'}>
         <ObservationForm places={data.places} onExpired={session.onExpired} token={session.token} onSaved={() => refresh()} />
       </div>
-      {tab === 'Profile' && <section className="card panel"><h2>My profile</h2>
-        <p>Team role · <b>{session.role}</b></p>
-        <p>{mine.length} active bags · {history.length} reported handoffs</p>
-        <p>You can report site needs and manage your own pickups. Coordinators review reports and approve changes.</p>
+      {tab === 'Profile' && <section className="card panel" aria-labelledby="vol-profile-heading">
+        <div className="row section-title">
+          <div>
+            <h2 id="vol-profile-heading">My profile</h2>
+            <small>Read-only session summary from your signed-in account and active team tasks.</small>
+          </div>
+          <span className="pill neutral-pill">{session.fixture ? 'Local rehearsal' : 'Shared pilot team'}</span>
+        </div>
+        <div className="profile-grid">
+          <div><small>Account identifier</small><b>{tokenDisplayName(session.token) || 'Signed-in volunteer account'}</b></div>
+          <div><small>Role</small><b>{session.role}</b></div>
+          <div><small>Claimed (awaiting collection)</small><b>{claimedActive}</b></div>
+          <div><small>Bags currently with you</small><b>{collectedCount}</b></div>
+          <div><small>Completed volunteer-reported handoffs</small><b>{history.length}</b></div>
+        </div>
+        <div className="explain-box">
+          <b>Safety &amp; responsibility reminder</b>
+          <p>Confirm physical bag QR or label ID only at pickup, keep collected bags secure until handoff, and report delays or damage promptly. Never enter private addresses or beneficiary names; no extra personal profile data is stored.</p>
+        </div>
       </section>}
       {tab === 'Tasks' && <>
       <div className="row section-title">
@@ -348,7 +363,10 @@ export function Pickups({ session }) {
       </div>
       </>}
       {tab === 'History' && <section className="card panel">
-        <h2>History</h2>
+        <div className="row section-title">
+          <h2>History ({history.length} reported handoff{history.length === 1 ? '' : 's'})</h2>
+          <small>Complete chronological record for this volunteer</small>
+        </div>
         {!history.length && <p>No handoffs reported yet.</p>}
         <DateGroups items={history.map(t => ({ ...t, at: t.deliveredAt }))}>{rows => rows.map(t => <article key={t.taskId} id={'bag=' + t.labelCode} className="pickup-card">
           <b>Bag {bagCode(t.bundleId)} · {t.blankets} blankets · {t.destination}</b>

@@ -59,6 +59,10 @@ export function SuppliesView({
 
               </div>
               <small>Free bags are shared across sites. Claimed bags stay reserved until collection. Team totals include historical pickups.</small>
+              <details className="concept-help">
+                <summary>How shared supplies work</summary>
+                <p>Free stock at city collection points is shared across sites in that city until reserved into a draft mission. Claimed but uncollected bags stay in Reserved at hubs until physical collection moves them to Collected by volunteers.</p>
+              </details>
             </div>
             <div className="row wrap-actions">
               <button type="button" className="secondary compact-btn" onClick={() => setActiveDrillKey('total')}>

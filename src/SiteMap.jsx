@@ -11,8 +11,9 @@ export function SiteMap({ site, points }) {
     if (!open) return
     let cancelled = false
     let map
+    let ro
     Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')]).then(([L]) => {
-      if (cancelled) return
+      if (cancelled || !target.current) return
       map = L.map(target.current, { scrollWheelZoom: false })
       const points = JSON.parse(markers)
       const coords = points.map(([lat, lon]) => [lat, lon])
@@ -27,8 +28,13 @@ export function SiteMap({ site, points }) {
         L.circleMarker(coords[i], { color: i ? '#08735b' : '#2845be', fillOpacity: 0.9, radius: 9 })
           .bindTooltip(label).addTo(map)
       })
+      requestAnimationFrame(() => !cancelled && map.invalidateSize())
+      if (typeof ResizeObserver !== 'undefined' && target.current) {
+        ro = new ResizeObserver(() => !cancelled && map.invalidateSize())
+        ro.observe(target.current)
+      }
     }).catch(() => { if (!cancelled) setError(true) })
-    return () => { cancelled = true; map?.remove() }
+    return () => { cancelled = true; ro?.disconnect(); map?.remove() }
   }, [open, markers])
   return <section className="card panel">
     <button className="secondary" aria-expanded={open} onClick={() => { setError(false); setOpen(!open) }}>
@@ -37,7 +43,7 @@ export function SiteMap({ site, points }) {
     {open && <>
       <p><b style={{color:'#2845be'}}>● Relief site</b> · <b style={{color:'#08735b'}}>● Collection points ({points.length})</b></p>
       <p>All city hubs, including empty ones. Legacy pins are approximate. Custom locations use selected coordinates.</p>
-      <div ref={target} style={{ height: 300, isolation: 'isolate' }} />
+      <div ref={target} style={{ width: '100%', height: 300, minHeight: 300, isolation: 'isolate' }} />
       {error && <small>Map unavailable or incomplete. Use the Google Maps links.</small>}
     </>}
   </section>

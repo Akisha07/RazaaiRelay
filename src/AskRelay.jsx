@@ -21,7 +21,23 @@ function saveNudgeDismissed() {
   }
 }
 
-function SahayaMascot({ size = 28 }) {
+function SahayaMascot({ size = 28, inHeader = false }) {
+  const [imgFailed, setImgFailed] = useState(false)
+  if (!imgFailed) {
+    return (
+      <span className={'sahaya-mascot-badge' + (inHeader ? ' in-header' : '')} aria-hidden="true">
+        <img
+          src="/sahaya-mascot.png"
+          alt=""
+          width={size}
+          height={size}
+          className="sahaya-mascot sahaya-mascot-img"
+          decoding="async"
+          onError={() => setImgFailed(true)}
+        />
+      </span>
+    )
+  }
   return (
     <svg
       width={size}
@@ -122,7 +138,7 @@ export function AskRelay({ role, navigate }) {
         >
           <header className="sahaya-header">
             <div className="sahaya-brand">
-              <SahayaMascot size={32} />
+              <SahayaMascot size={32} inHeader={true} />
               <div>
                 <h2 id="sahaya-title">Sahaya</h2>
                 <p className="ask-subtitle">Your RazaaiRelay Guide</p>

@@ -15,6 +15,7 @@ import {
   signIn,
   signOut,
   switchAccount,
+  tokenDisplayName,
 } from './pickupClient'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { fetchWeather } from './weather'
@@ -84,6 +85,54 @@ function AboutModal({ open, isAwsMode, onClose }) {
   )
 }
 
+function CoordinatorProfileModal({ open, session, displayName, isAwsMode, liveAwsData, awsRequestsState, field, onClose }) {
+  if (!open) return null
+  const tokenName = tokenDisplayName(session?.token)
+  const accountLabel = tokenName || (isAwsMode ? displayName : 'Local demo session')
+  const openRequests = isAwsMode && awsRequestsState?.status === 'ready'
+    ? (awsRequestsState.items ?? []).filter(r => r.status === 'OPEN').length
+    : null
+  const unverifiedReports = isAwsMode && field?.status === 'ready'
+    ? (field.observations ?? []).filter(o => o.verification === 'Unverified').length
+    : null
+  const activeMissions = isAwsMode && Array.isArray(liveAwsData?.missions)
+    ? liveAwsData.missions.filter(m => m.state === 'DRAFT' || (m.state === 'APPROVED' && (m.progress?.delivered ?? 0) < (m.progress?.total ?? 0))).length
+    : null
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="coord-profile-title">
+      <div className="modal-card">
+        <div className="row section-title">
+          <h2 id="coord-profile-title">My profile</h2>
+          <button type="button" className="secondary compact-btn" onClick={onClose}>Close</button>
+        </div>
+        <div className="profile-grid">
+          <div><small>Account identifier</small><b>{accountLabel}</b></div>
+          <div><small>Role</small><b>Coordinator</b></div>
+          <div><small>Workspace</small><b>{isAwsMode ? (session?.fixture ? 'Shared pilot team (Local rehearsal)' : 'Shared pilot team') : 'Offline browser demo'}</b></div>
+          <div><small>Status</small><b>Read-only session summary</b></div>
+        </div>
+        {isAwsMode ? (
+          <div className="explain-box">
+            <b>Current workspace summary</b>
+            <p>
+              {openRequests === null ? 'Requests: loading/unavailable' : `${openRequests} open relief requests`}
+              {' · '}
+              {unverifiedReports === null ? 'reports pending' : `${unverifiedReports} unverified field reports`}
+              {' · '}
+              {activeMissions === null ? 'missions unavailable' : `${activeMissions} active missions`}
+            </p>
+          </div>
+        ) : (
+          <p className="notice">Offline browser sample session. Switch to a live team account to manage shared AWS records.</p>
+        )}
+        <small>
+          Responsibility &amp; safety: Coordinators review field reports and approve blanket requests and missions. Protected claimed/collected bags cannot be silently cancelled. This profile reflects session and team data only—no personal contact data or NGO membership is stored or claimed.
+        </small>
+      </div>
+    </div>
+  )
+}
+
 export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPreview, onResetDemo, demoState, setDemoState }) {
   const isAwsMode = Boolean(session)
   const sessionToken = session?.token
@@ -95,6 +144,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
   const [now, setNow] = useState(Date.now)
   const [menuOpen, setMenuOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const [resetNotice, setResetNotice] = useState('')
   const [scannedId, setScannedId] = useState(scannedBundle)
   useEffect(() => {
@@ -535,6 +585,9 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
                     <b>{displayName}</b>
                     <small>{isAwsMode ? 'Authenticated via team account' : 'Offline browser demo'}</small>
                   </div>
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setProfileOpen(true) }}>
+                    My profile
+                  </button>
                   <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); if (session) switchAccount(); else onExitPreview() }}>
                     Switch account
                   </button>
@@ -742,6 +795,16 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
         )}
       </main>
 
+      <CoordinatorProfileModal
+        open={profileOpen}
+        session={session}
+        displayName={displayName}
+        isAwsMode={isAwsMode}
+        liveAwsData={liveAwsData}
+        awsRequestsState={awsRequestsState}
+        field={field}
+        onClose={() => setProfileOpen(false)}
+      />
       <AboutModal open={aboutOpen} isAwsMode={isAwsMode} onClose={() => setAboutOpen(false)} />
     </>
   )

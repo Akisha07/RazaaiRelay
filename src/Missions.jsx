@@ -1,10 +1,10 @@
 import { PackageLabels, MissionLabel } from './PackageLabels'
-import { arrivalLabel } from './operations'
 import { bagCode } from './drift'
 import { useState } from 'react'
 import { Icon } from './Art'
 import { getCollectionPoint, getReliefSite } from './geography'
 import { formatIstTimestamp } from './weather'
+import { buildCustodyTimeline, splitMissionHistory } from './demoPresentation'
 
 const recoveryReasonLabels = {
   UNAVAILABLE: 'Volunteer unavailable',
@@ -45,6 +45,7 @@ export function Missions({
 }) {
   const isAwsMode = mode === 'aws'
   const [historical, setHistorical] = useState(false)
+  const [showAllHistory, setShowAllHistory] = useState(false)
   const [printing, setPrinting] = useState(false)
   const [expandedMissionId, setExpandedMissionId] = useState(null)
 
@@ -56,11 +57,12 @@ export function Missions({
 
     if (printing) return <PackageLabels missions={all} inventory={inventory} close={() => setPrinting(false)} />
 
-    const ordered = [
-      ...missions.filter(m => m.state === 'DRAFT').reverse(),
-      ...missions.filter(m => m.state === 'APPROVED').reverse(),
-      ...missions.filter(m => m.state === 'CANCELLED').reverse(),
-    ]
+    const {
+      visibleMissions: ordered,
+      activeCount,
+      totalHistoricalCount,
+      hiddenHistoricalCount,
+    } = splitMissionHistory(missions, { showAllHistory, recentLimit: 5 })
 
     function phase(m) {
       if (m.state === 'CANCELLED') return 'Cancelled'
@@ -75,12 +77,16 @@ export function Missions({
       <div className="phase1-stack">
         <section className="card panel" aria-labelledby="missions-heading">
           <div className="row section-title">
-            <div>
+            <div className="row wrap-actions">
               <div className="row wrap-actions">
                 <h2 id="missions-heading">Missions and bags</h2>
                 <span className="pill">Team</span>
               </div>
               <small>Draft holds bags. Open for volunteers allows claims. In delivery starts with a claim. Completed means all handoffs were reported. Cancelled returns unclaimed bags to stock.</small>
+              <details className="concept-help">
+                <summary>How mission custody works</summary>
+                <p>Missions reserve free city hub bags in whole packages. Cancelling is allowed only while all bags are unclaimed. Volunteers confirm physical pickup with the permanent package QR before reporting arrival or delivery.</p>
+              </details>
             </div>
             <div className="row wrap-actions">
               {Object.entries(statusCounts).map(([label, count]) => (
@@ -95,11 +101,26 @@ export function Missions({
             </div>
           </div>
 
-          <div className="scope-tabs" role="group" aria-label="Mission view">
-            {['Regional missions', 'Historical missions'].map((label, index) =>
-              <button key={label} className={historical === Boolean(index) ? '' : 'secondary'} aria-pressed={historical === Boolean(index)}
-                onClick={() => { setHistorical(Boolean(index)); setExpandedMissionId(null) }}>{label}</button>)}
+          <div className="row wrap-actions">
+            <div className="scope-tabs" role="group" aria-label="Mission view">
+              {['Regional missions', 'Historical missions'].map((label, index) =>
+                <button key={label} className={historical === Boolean(index) ? '' : 'secondary'} aria-pressed={historical === Boolean(index)}
+                  onClick={() => { setHistorical(Boolean(index)); setExpandedMissionId(null) }}>{label}</button>)}
+            </div>
+            {totalHistoricalCount > 5 && (
+              <button
+                type="button"
+                className="secondary compact-btn"
+                aria-pressed={showAllHistory}
+                onClick={() => setShowAllHistory(v => !v)}
+              >
+                {showAllHistory ? 'Show recent 5 historical' : `Show all history (${totalHistoricalCount} completed/cancelled)`}
+              </button>
+            )}
           </div>
+          {hiddenHistoricalCount > 0 && (
+            <small>Showing {activeCount} active and 5 most recent historical missions ({hiddenHistoricalCount} older archived/cancelled hidden).</small>
+          )}
           {awsMessage && <p className={'notice' + (awsMessageWarn ? ' warning' : '')} role="status">{awsMessage}</p>}
 
           {ordered.length === 0 ? (
@@ -155,12 +176,15 @@ export function Missions({
                             <div className="custody-detail">
                               <b>Bag {bagCode(task.bundleId)} · {pointArea(task.pointId)} · {task.blankets} blankets</b>
                               {!cancelled && <MissionLabel task={task} point={pointArea(task.pointId)} mission={mission} />}
-                              <small>{draft ? 'Proposed destination' : 'To'} {mission.destination} · {task.owner ? 'Volunteer' : 'Unclaimed'}</small>
-                              {task.owner && <small>Claimed by volunteer · {task.claimedAt ? formatIstTimestamp(new Date(task.claimedAt)) : 'Time unavailable'}</small>}
-                              <small>Last bag update · {lastUpdate(task)}</small>
-                              {task.pickedUpAt && <small>{task.collectionMethod === 'QR_SCANNED' ? 'Bag QR scanned' : task.collectionMethod === 'MANUAL_ID' ? 'Bag ID entered manually' : 'Earlier pickup'} · Collection reported · {formatIstTimestamp(new Date(task.pickedUpAt))}</small>}
-                              {task.arrivedAt && <small>{arrivalLabel(task)} · {formatIstTimestamp(new Date(task.arrivedAt))}</small>}
-                              {task.deliveredAt && <small>Volunteer-reported handoff · {formatIstTimestamp(new Date(task.deliveredAt))}</small>}
+                              <small>{draft ? 'Proposed destination' : 'To'} {mission.destination} · {task.owner ? 'Volunteer assigned' : 'Unclaimed'} · Last update: {lastUpdate(task)}</small>
+                              <ol className="custody-timeline">
+                                {buildCustodyTimeline(task, pointArea(task.pointId), mission.destination, draft).map(step => (
+                                  <li key={step.key}>
+                                    <span>{step.label}</span>
+                                    {step.timeLabel && <small>{step.timeLabel}</small>}
+                                  </li>
+                                ))}
+                              </ol>
                             </div>
                             <span className="pill neutral-pill">{plainPickupStep(task, draft)}</span>
                           </div>

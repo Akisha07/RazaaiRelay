@@ -8,6 +8,12 @@ import {
   moveSiteRank,
   rankSitesForCity,
 } from './reliefDomain'
+import {
+  filterDemoSites,
+  isFeaturedDemoSite,
+  loadBrowserHiddenSites,
+  saveBrowserHiddenSites,
+} from './demoPresentation'
 
 function freshnessPillClass(bucket) {
   if (bucket === 'Fresh') return 'pill'
@@ -38,6 +44,8 @@ export function SitesView({
   onRefreshAws,
 }) {
   const [cityId, setCityId] = useState('delhi')
+  const [siteScope, setSiteScope] = useState('featured')
+  const [hiddenSiteIds, setHiddenSiteIds] = useState(() => loadBrowserHiddenSites())
   const [showWhyOrder, setShowWhyOrder] = useState(false)
   const [coverageModalSiteId, setCoverageModalSiteId] = useState(null)
 
@@ -47,7 +55,6 @@ export function SitesView({
   const { rows: baseRows, isManualOrder } = rankSitesForCity(demoState, city.id, forecasts, now, extraSites)
   const freeInDemoCity = cityFreeStockTotal(demoState.stockLots, city.id)
   const awsLedger = isAwsMode ? deriveAwsFourStateLedger(inventoryScope(liveAwsData, city.id)) : null
-  const openCount = liveAwsRequests.filter(r => r.cityId === city.id).length
   const awsRequestsBySite = new Map(liveAwsRequests.map(req => [req.siteId, req]))
 
   const mapped = baseRows.map(row => {
@@ -72,7 +79,24 @@ export function SitesView({
   })
 
   const rows = isAwsMode && awsRequestsStatus === 'ready' ? orderByCoverage(mapped) : mapped
+  const { visibleRows, hiddenCount, otherCount, showingAll } = filterDemoSites({
+    rows,
+    scope: siteScope,
+    hiddenIds: hiddenSiteIds,
+  })
   const gaps = rows.filter(row => row.unmet > 0)
+  const visibleGaps = visibleRows.filter(row => row.unmet > 0)
+
+  function toggleHiddenSite(siteId) {
+    setHiddenSiteIds(prev => {
+      const next = prev.includes(siteId) ? prev.filter(id => id !== siteId) : [...prev, siteId]
+      return saveBrowserHiddenSites(next)
+    })
+  }
+
+  function restoreAllHiddenSites() {
+    setHiddenSiteIds(saveBrowserHiddenSites([]))
+  }
 
   function handleThresholdChange(field, value) {
     const num = Number(value)
@@ -111,28 +135,62 @@ export function SitesView({
                 : 'Select Delhi or Mumbai to review ranked need across fictional sites and open any site workspace.'}
             </small>
           </div>
-          <div className="city-switch" role="group" aria-label="Select city">
-            {CITIES.map(entry => {
-              const openCount = isAwsMode
-                ? liveAwsRequests.filter(req => req.cityId === entry.id && req.uncoveredQuantity > 0).length
-                : demoState.requests.filter(req => req.status !== 'Closed' && req.siteId.startsWith(entry.id)).length
-              return (
-                <button
-                  key={entry.id}
-                  type="button"
-                  className={city.id === entry.id ? '' : 'secondary'}
-                  aria-pressed={city.id === entry.id}
-                  onClick={() => {
-                    setCityId(entry.id)
-                    setCoverageModalSiteId(null)
-                  }}
-                >
-                  {entry.name} {(!isAwsMode || awsRequestsStatus === 'ready') && '(' + openCount + (isAwsMode ? (openCount === 1 ? ' needs stock)' : ' need stock)') : ' open)')}
-                </button>
-              )
-            })}
+          <div className="row wrap-actions">
+            <div className="scope-tabs compact-scope" role="group" aria-label="Site view scope">
+              <button
+                type="button"
+                className={siteScope === 'featured' ? '' : 'secondary'}
+                aria-pressed={siteScope === 'featured'}
+                onClick={() => { setSiteScope('featured'); setCoverageModalSiteId(null) }}
+              >
+                Featured demo sites
+              </button>
+              <button
+                type="button"
+                className={siteScope === 'all' ? '' : 'secondary'}
+                aria-pressed={siteScope === 'all'}
+                onClick={() => { setSiteScope('all'); setCoverageModalSiteId(null) }}
+              >
+                All sites ({rows.length})
+              </button>
+            </div>
+            <div className="city-switch" role="group" aria-label="Select city">
+              {CITIES.map(entry => {
+                const openCount = isAwsMode
+                  ? liveAwsRequests.filter(req => req.cityId === entry.id && req.uncoveredQuantity > 0).length
+                  : demoState.requests.filter(req => req.status !== 'Closed' && req.siteId.startsWith(entry.id)).length
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={city.id === entry.id ? '' : 'secondary'}
+                    aria-pressed={city.id === entry.id}
+                    onClick={() => {
+                      setCityId(entry.id)
+                      setCoverageModalSiteId(null)
+                    }}
+                  >
+                    {entry.name} {(!isAwsMode || awsRequestsStatus === 'ready') && '(' + openCount + (isAwsMode ? (openCount === 1 ? ' needs stock)' : ' need stock)') : ' open)')}
+                  </button>
+                )
+              })}
+            </div>
           </div>
         </div>
+
+        <p className="simulation-note">
+          {showingAll
+            ? `Showing all ${rows.length} sites in ${city.name}.`
+            : `Showing ${visibleRows.length} featured demo ${visibleRows.length === 1 ? 'site' : 'sites'} in ${city.name}${otherCount > 0 || hiddenCount > 0 ? ` (${otherCount + hiddenCount} more under All sites)` : ''}.`}
+          {hiddenCount > 0 && (
+            <>
+              {' '}<b>Browser-local preference:</b> {hiddenCount} hidden in this browser only (shared AWS records unchanged).{' '}
+              <button type="button" className="secondary compact-btn" onClick={restoreAllHiddenSites}>
+                Restore {hiddenCount} hidden
+              </button>
+            </>
+          )}
+        </p>
 
         {city.id === 'mumbai' && <p className="simulation-note">{isAwsMode && !fixture
           ? 'Mumbai physical logistics simulation · Real coordinates and AWS transactions. Relief needs are fictional.'
@@ -140,12 +198,12 @@ export function SitesView({
         {isAwsMode && (
           <div className="live-aws-strip">
             <div className="row wrap-actions">
-              <span className="pill">{city.name}</span>
+              <span className="pill">{city.name}{!showingAll ? ' · Featured view' : ''}</span>
               <span>
                 {awsRequestsStatus === 'loading' && 'Loading live requests…'}
                 {awsRequestsStatus === 'ready' && (
                   <>
-                    <b>{gaps.reduce((n,r) => n + r.unmet, 0)}</b> to assign across {gaps.length} {gaps.length === 1 ? 'site' : 'sites'} · {openCount - gaps.length} fully covered
+                    <b>{visibleGaps.reduce((n, r) => n + r.unmet, 0)}</b> to assign in {!showingAll ? 'featured view' : city.name} ({gaps.reduce((n, r) => n + r.unmet, 0)} across all {rows.length} {city.name} sites)
                     {awsLedger && <> · <b>{awsLedger.free}</b> free across all hubs in this city</>}
                   </>
                 )}
@@ -162,7 +220,8 @@ export function SitesView({
 
         <div className="sites-tools">
           {setup && <details className="setup-panel"><summary>Setup · Locations and stock</summary>{setup}</details>}
-          <details><summary>Ranking and forecasts</summary>
+          <details><summary>Ranking and forecasts · What affects order?</summary>
+            <p className="concept-hint">Site priority comes from verified observations and approved requests; Open-Meteo overnight lows only break ties and never add blankets.</p>
             <div className="row wrap-actions">
               <button type="button" className="secondary compact-btn" onClick={onRefreshWeather} disabled={weatherStatus === 'loading'}>Refresh forecasts</button>
               <button type="button" className="secondary compact-btn" onClick={() => setShowWhyOrder(v => !v)}>
@@ -229,19 +288,26 @@ export function SitesView({
 
       {isAwsMode && fieldStatus !== 'ready' ?
         <p role="status" className="notice">{fieldStatus === 'loading' ? 'Loading reports and ranking sites…' : 'Priority unavailable. Refresh records to try again.'}</p> :
+      visibleRows.length === 0 ? (
+        <div className="card panel">
+          <p className="notice">No visible featured sites in {city.name}. Switch to <b>All sites</b> or restore hidden demo sites above (browser-local preference only).</p>
+        </div>
+      ) : (
       <div className="site-rank-list">
-        {rows.map((row, index) => {
+        {visibleRows.map((row, index) => {
           const { site, verifiedFresh, latestObs, freshness, request, awsRequest, needCount, couldCover, unmet } = row
           const coverPct = needCount > 0 ? Math.min(100, (couldCover / needCount) * 100) : 0
           const hasAwsMismatch = isAwsMode && awsRequest && latestObs && latestObs.verification !== 'Rejected' && !latestObs.beforeHandoff && latestObs.peopleLacking !== awsRequest.outstandingQuantity
           const hasDemoMismatch = !isAwsMode && latestObs && request && request.status !== 'Closed' && latestObs.peopleLacking !== request.needed
+          const featured = isFeaturedDemoSite(site.id)
+          const isHidden = hiddenSiteIds.includes(site.id)
 
           return (
             <article key={site.id} className="card site-rank-card">
               <div className="site-rank-main">
                 <div className="site-rank-badge-col">
                   <span className="rank-number" aria-label={`Rank ${index + 1}`}>#{index + 1}</span>
-                  {!isAwsMode && <div className="rank-move-btns">
+                  {!isAwsMode && showingAll && <div className="rank-move-btns">
                     <button
                       type="button"
                       className="secondary icon-mini-btn"
@@ -254,7 +320,7 @@ export function SitesView({
                     <button
                       type="button"
                       className="secondary icon-mini-btn"
-                      disabled={index === rows.length - 1}
+                      disabled={index === visibleRows.length - 1}
                       aria-label={`Move ${site.area} down`}
                       onClick={() => handleMove(site.id, 1)}
                     >
@@ -362,12 +428,22 @@ export function SitesView({
                   <button type="button" onClick={() => onOpenSite(site.id)}>
                     {hasAwsMismatch ? 'Review change' : isAwsMode && unmet ? 'Plan delivery' : latestObs || awsRequest ? 'Open site' : 'Record need'} <Icon name="arrowRight" size={15} />
                   </button>
+                  {featured && (
+                    <button
+                      type="button"
+                      className="secondary compact-btn"
+                      title="Browser-local preference only; does not modify shared AWS records."
+                      onClick={() => toggleHiddenSite(site.id)}
+                    >
+                      {isHidden ? 'Restore to demo' : 'Hide from demo'}
+                    </button>
+                  )}
                 </div>
               </div>
             </article>
           )
         })}
-      </div>}
+      </div>)}
     </div>
   )
 }

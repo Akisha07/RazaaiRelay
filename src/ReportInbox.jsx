@@ -42,6 +42,10 @@ export function ReportInbox({ field, observations, sites, requests, busy, refres
   return <section className="report-inbox">
     <div className="row section-title"><h2>Field reports</h2>
       <button className="secondary" disabled={busy} onClick={refresh}>Refresh reports</button></div>
+    <details className="concept-help">
+      <summary>How field report verification works</summary>
+      <p>Submitted counts and new-location proposals remain unverified until a coordinator approves or rejects with a reason. Verifying records team review—it does not independently confirm deliveries or alter active missions.</p>
+    </details>
     {field.status !== 'ready' ? <p role="status">Reports unavailable or loading. Refresh to check again.</p> : <>
       <p>Reports awaiting review · {sorted.filter(pending).length} &nbsp; Pending locations · {proposals.filter(p => !p.decision).length}</p>
       {proposals.map(p => <details className="card panel" key={p.id}>

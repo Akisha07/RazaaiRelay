@@ -77,6 +77,7 @@ function AboutModal({ open, isAwsMode, onClose }) {
           <li><b>Public reference listings</b> · These directories do not participate in distribution.
             {PUBLIC_LISTING_REFERENCES.map(ref => <p key={ref.id}><a className="source-link" href={ref.sourceUrl} target="_blank" rel="noreferrer">{ref.label}</a></p>)}
           </li>
+          <li><b>Sahaya guide:</b> Deterministic step-by-step navigation help (no generative AI or Amazon Bedrock inference is active).</li>
         </ul>
       </div>
     </div>
@@ -580,7 +581,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
       </div>
 
       <main className="wrap phase1-main">
-        {isAwsMode && <AskRelay role={session.role} navigate={openTab} />}
+        {isAwsMode && <AskRelay key={sessionToken || session.role} role={session.role} navigate={openTab} />}
         {isAwsMode && pollError && (
           <div role="alert" className="notice warning row wrap-actions">
             <span>Automatic coverage refresh failed. Showing last loaded records — check before assigning stock.</span>

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { answer, examples, limit } from '../src/guide.js'
+import { answer, examples, limit, topicGroups } from '../src/guide.js'
 import { destination, destinations, validatedTopic } from '../backend/helpTopics.mjs'
 import { classifyGuide, readTopic } from '../backend/guideModel.mjs'
 
@@ -36,7 +36,7 @@ test('Hindi, English and Hinglish route to the appropriate workspace and languag
     assert.equal(result.lang, lang)
   }
   assert.match((await answer(helper, 'claim remotely')).steps.join(' '), /No QR/)
-  assert.match((await answer(staff, 'submit report')).steps.join(' '), /Submit newer observation/)
+  assert.match((await answer(staff, 'submit observation')).steps.join(' '), /Submit newer observation/)
 })
 
 test('wrong roles, unsupported features, empty and long questions cannot navigate', async () => {
@@ -56,7 +56,7 @@ test('only a single eligible topic can select local steps, never a URL or a writ
   assert.equal(result.tab, 'Tasks')
   assert.equal(result.source, 'AI-selected guide')
   const down = async () => { throw Error('offline') }
-  assert.equal((await answer(helper,'scan QR', down)).source, 'Guided help')
+  assert.equal((await answer(helper,'scan QR', down)).source, 'Step-by-step guidance')
   assert.equal((await answer(helper,'help me', down)).tab, undefined)
 })
 
@@ -84,14 +84,71 @@ test('adapter fails closed without quota and sends one short classification requ
   assert.equal(await classifyGuide({...args, client:{converse:async()=>{throw Error('denied')}}}),null)
 })
 
-test('Sahaya guide preserves user-facing identity, accessibility labels and non-AI disclosure', () => {
+test('Sahaya guide preserves user-facing identity, docked panel, grouped suggestions and non-AI disclosure', () => {
   const ui = readFileSync(new URL('../src/AskRelay.jsx', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/ask.css', import.meta.url), 'utf8')
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
+  const pickups = readFileSync(new URL('../src/Pickups.jsx', import.meta.url), 'utf8')
+  const aboutAndReadme = `${app}\n${readFileSync(new URL('../README.md', import.meta.url), 'utf8')}`
   for (const text of [
-    'aria-label="Open Sahaya"',
-    '<h2 id="ask-title">Sahaya</h2>',
+    "aria-label={open ? 'Close Sahaya' : 'Open Sahaya'}",
+    '<aside',
+    'id="sahaya-panel"',
+    '<h2 id="sahaya-title">Sahaya</h2>',
     'Your RazaaiRelay Guide',
-    "Hi, I'm Sahaya! 👋 I can help you navigate RazaaiRelay. Ask me in English, हिंदी, or Hinglish.",
-    'Guided help · {role} · No AI calls',
+    'Ask Sahaya',
+    'Need help? Ask Sahaya',
+    "Hi, I&apos;m Sahaya! 👋 I can help you navigate RazaaiRelay. Ask me in English, हिंदी, or Hinglish.",
+    'Step-by-step guidance · {role}',
   ]) assert.ok(ui.includes(text), text)
-  assert.doesNotMatch(ui, /Ask RazaaiRelay/)
+  assert.doesNotMatch(ui, /Ask RazaaiRelay|showModal\(/)
+  assert.doesNotMatch(ui, /\bfetch\s*\(/)
+  assert.ok(
+    css.includes('position: fixed') &&
+      css.includes('#root:has(.ask-relay)') &&
+      css.includes('padding-right: 164px') &&
+      css.includes('@media (max-width: 959px)'),
+    'fixed launcher clearance + mobile sheet',
+  )
+  assert.ok(app.includes('<AskRelay key={sessionToken || session.role}') && pickups.includes('<AskRelay key={session.token || session.role}'))
+  assert.match(aboutAndReadme, /no generative AI or Amazon Bedrock/i)
+})
+
+test('Pass B Sahaya multilingual guidance covers new topics, role filtering, ambiguity and unknown fallback', async () => {
+  assert.deepEqual(
+    topicGroups(staff).map(g => g.label),
+    ['Reports', 'Requests and stock', 'Missions'],
+  )
+  assert.deepEqual(
+    topicGroups(helper).map(g => g.label),
+    ['Pickups and delivery', 'Reports and history'],
+  )
+  for (const [role, q, lang, topic, tab] of [
+    [staff, 'How do I create a mission?', 0, 'plan', 'Sites'],
+    [staff, 'Mission kaise banau?', 2, 'plan', 'Sites'],
+    [staff, 'मिशन कैसे बनाऊँ?', 1, 'plan', 'Sites'],
+    [staff, 'What is the difference between a report and a request?', 0, 'verified', 'Sites'],
+    [staff, 'What does uncovered mean?', 0, 'uncovered', 'Sites'],
+    [staff, 'Report approve kaise karu?', 2, 'review', 'Field reports'],
+    [helper, 'How do I report a problem with a bag?', 0, 'problem', 'Tasks'],
+    [helper, 'Arrival kaise mark karein?', 2, 'arrival', 'Tasks'],
+    [helper, 'पिछली डिलीवरी कहाँ देखें?', 1, 'history', 'History'],
+  ]) {
+    const result = await answer(role, q)
+    assert.equal(result.topic, topic, q)
+    assert.equal(result.lang, lang, q)
+    assert.equal(result.tab, tab, q)
+    assert.ok(result.steps.length >= 2)
+  }
+
+  const ambigStaff = await answer(staff, 'How do I submit a report?')
+  assert.equal(ambigStaff.ambiguous, true)
+  assert.ok(ambigStaff.choices.some(c => c.topic === 'observe'))
+  assert.ok(ambigStaff.choices.some(c => c.topic === 'review'))
+
+  const unknownHelp = await answer(helper, 'Can Sahaya dispatch a truck for me?')
+  assert.equal(unknownHelp.unknown, true)
+  assert.equal(unknownHelp.tab, undefined)
+  assert.ok(unknownHelp.suggestions.length >= 3)
+  assert.doesNotMatch(unknownHelp.steps.join(' '), /sent to your team|updated|dispatched/i)
 })

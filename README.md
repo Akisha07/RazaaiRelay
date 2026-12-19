@@ -33,13 +33,13 @@ For example, a six-blanket mission for Worli can be released when verified deman
 | Supplies | Team, regional and historical views, collection points, available bags and volunteer-reported delivery history |
 | Missions | Draft reservation, approval, eligible cancellation, bag labels, custody status and deadlines |
 | Volunteer | Field reports, pickup claims, release before collection, collection, problem reporting, location-supported or manual arrival, handoff and history |
-| Sahaya | Your RazaaiRelay Guide (`src/AskRelay.jsx`) for English, हिंदी and Hinglish workflow navigation (`Guided help · No AI calls`; steps and workspace links only) |
+| Sahaya | Your RazaaiRelay Guide (`src/AskRelay.jsx`) with fixed `Ask Sahaya` launcher and persistent right-side panel for English, हिंदी and Hinglish navigation (`Step-by-step guidance`; steps and role-permitted links only) |
 
 Stock is counted once. **Free** is unassigned. **Reserved** includes drafts, open pickups and uncollected claims. **With volunteers** begins at physical collection. **Delivered** means the volunteer reported a handoff. Delivery transfers quantity from active coverage to delivered quantity in the same transaction as the bag and history update. Arrival alone never changes stock.
 
 ### Sahaya · Guided navigation (No Bedrock inference active)
 
-Signed-in Coordinator and Volunteer views include **Sahaya**, a deterministic multilingual guide (`English`, `हिंदी`, and `Hinglish`). Sahaya matches questions locally in the browser ([src/guide.js](src/guide.js), [backend/helpTopics.mjs](backend/helpTopics.mjs)), returns numbered navigation steps and role-permitted tab links only, and cannot create, approve, repack, or modify records. The UI explicitly discloses **`Guided help · No AI calls`**: [backend/guideModel.mjs](backend/guideModel.mjs) is an inactive classifier adapter only, and **no Amazon Bedrock model is connected or deployed** in this pilot.
+Signed-in Coordinator and Volunteer views include **Sahaya**, a deterministic multilingual guide (`English`, `हिंदी`, and `Hinglish`) accessed from a fixed bottom-right **Ask Sahaya** launcher into a persistent right-side help panel. Sahaya matches questions locally in the browser ([src/guide.js](src/guide.js), [backend/helpTopics.mjs](backend/helpTopics.mjs)), returns numbered navigation steps and role-permitted tab links only, and cannot create, approve, repack, or modify records. **No generative AI or Amazon Bedrock model is active or deployed**: the UI labels responses as **`Step-by-step guidance`**, and [backend/guideModel.mjs](backend/guideModel.mjs) remains an inactive classifier adapter only.
 
 ## Architecture
 

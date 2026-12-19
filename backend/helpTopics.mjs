@@ -1,12 +1,26 @@
 // Shared by the local guide and optional server classifier. Values are existing
 // React tab names, never URLs, callbacks, parameters or write operations.
 const coordinator = {
-  report: 'Sites', review: 'Field reports', request: 'Sites', stock: 'Sites',
-  repack: 'Sites', plan: 'Sites', approve: 'Missions', supplies: 'Supplies',
+  observe: 'Sites',
+  review: 'Field reports',
+  verified: 'Sites',
+  request: 'Sites',
+  uncovered: 'Sites',
+  stock: 'Sites',
+  repack: 'Sites',
+  plan: 'Sites',
+  approve: 'Missions',
+  supplies: 'Supplies',
 }
 const volunteer = {
-  report: 'Report', propose: 'Report', claim: 'Tasks', scan: 'Tasks',
-  arrival: 'Tasks', distribution: 'Tasks', history: 'History',
+  report: 'Report',
+  propose: 'Report',
+  claim: 'Tasks',
+  scan: 'Tasks',
+  problem: 'Tasks',
+  arrival: 'Tasks',
+  distribution: 'Tasks',
+  history: 'History',
 }
 
 export function destinations(role) {

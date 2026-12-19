@@ -1,152 +1,281 @@
 import { destination, destinations, validatedTopic } from '../backend/helpTopics.mjs'
 
-// Keep on-screen labels verbatim across languages. Each line is one step.
+// Keep on-screen labels verbatim across languages. Each entry is:
+// [examplePrompt, englishSteps, hindiSteps, hinglishSteps]
+// Steps are separated by "|". Never mix explanatory languages within a reply.
 const guides = {
   report: [
-    'How do I submit a field report?',
-    'Choose Existing relief site and select the site.|Enter the group count and shelter exposure. Ages are optional.|Choose Save field report. A coordinator reviews it.',
-    'Existing relief site में जगह चुनें।|लोगों की संख्या और आश्रय की स्थिति भरें। उम्र वैकल्पिक है।|Save field report दबाएँ। समन्वयक इसकी समीक्षा करेंगे।',
-    'Existing relief site mein site chunein.|Count aur shelter exposure bharein. Ages optional hain.|Save field report dabayein. Coordinator review karega.',
+    'How do I report need at an existing site?',
+    'Open Report and choose Existing relief site.|Select the relief site, enter people lacking blankets and shelter exposure (ages are optional).|Choose Save field report. Saving submits an unverified report for coordinator review.',
+    'Report खोलें और Existing relief site चुनें।|राहत स्थल चुनें, कंबल की कमी वाले लोगों की संख्या और आश्रय की स्थिति भरें (उम्र वैकल्पिक है)।|Save field report चुनें। इससे समन्वयक समीक्षा के लिए असत्यापित रिपोर्ट दर्ज होती है।',
+    'Report kholein aur Existing relief site chunein.|Site select karein, logon ki sankhya aur shelter exposure bharein (ages optional hain).|Save field report chunein. Isse coordinator review ke liye unverified report save hoti hai.',
   ],
   observe: [
-    'How do I submit a field report?',
-    'Open the site and find Field observations.|Choose Submit newer observation. Enter the count and exposure.|Choose Save field report. Review it separately.',
-    'जगह खोलकर Field observations देखें।|Submit newer observation चुनें। संख्या और आश्रय की स्थिति भरें।|Save field report दबाएँ। अलग से समीक्षा करें।',
-    'Site mein Field observations kholein.|Submit newer observation mein count aur exposure bharein.|Save field report dabayein. Review alag se karein.',
+    'How do I submit a field observation?',
+    'Open a site in Sites and scroll to 1. Field observations.|Choose Submit newer observation, then enter people lacking blankets and shelter exposure.|Choose Save field report. Submitting an observation does not change requests or reserve bags.',
+    'Sites में कोई जगह खोलें और 1. Field observations पर जाएँ।|Submit newer observation चुनें, फिर लोगों की संख्या और आश्रय की स्थिति भरें।|Save field report चुनें। रिपोर्ट जोड़ने से अनुरोध या बैग अपने-आप नहीं बदलते।',
+    'Sites mein site kholein aur 1. Field observations par jaayein.|Submit newer observation chunein, phir logon ki sankhya aur shelter exposure bharein.|Save field report chunein. Observation save karne se request ya bags khud nahi badalte.',
   ],
   propose: [
-    'Nayi location kaise report karun?',
-    'Choose Report a new location. Enter a public landmark and city.|Tap the map or enter coordinates. Add need and exposure.|Choose Submit pending proposal. A coordinator must approve the site first.',
-    'Report a new location में सार्वजनिक जगह और शहर भरें।|नक्शे पर जगह चुनें या निर्देशांक दें। ज़रूरत और आश्रय की स्थिति भरें।|Submit pending proposal दबाएँ। पहले समन्वयक की मंज़ूरी चाहिए।',
-    'Report a new location mein public landmark aur city bharein.|Map par pin lagayein ya coordinates daalein. Need aur exposure bharein.|Submit pending proposal dabayein. Pehle coordinator approval chahiye.',
+    'How do I propose a new relief site?',
+    'Open Report and choose Report a new location.|Enter a public landmark and city, tap the map or enter coordinates, and add count and exposure.|Choose Submit pending proposal. A coordinator must approve the location before anyone can assign stock.',
+    'Report खोलें और Report a new location चुनें।|सार्वजनिक स्थान का नाम और शहर लिखें, नक्शे पर चुनें या निर्देशांक भरें, और संख्या व आश्रय जोड़ें।|Submit pending proposal चुनें। स्टॉक जोड़ने से पहले समन्वयक की मंज़ूरी ज़रूरी है।',
+    'Report kholein aur Report a new location chunein.|Public landmark aur city bharein, map par tap karein ya coordinates daalein, aur count व exposure dein.|Submit pending proposal chunein. Stock assign karne se pehle coordinator approval zaroori hai.',
   ],
   review: [
-    'रिपोर्ट कैसे मंज़ूर करूँ?',
-    'For a proposed location, review the pin and reason before Approve relief site.|Open Review report. Check the source, time and count. Enter a decision reason.|Choose Approve for planning or Reject report. Update the blanket request separately.',
-    'नई जगह के लिए पिन जाँचें और कारण लिखकर Approve relief site चुनें।|Review report में स्रोत, समय और संख्या जाँचें। कारण लिखें।|Approve for planning या Reject report चुनें। कंबल का अनुरोध अलग से बदलें।',
-    'Nayi site ka pin check karke reason dein, phir Approve relief site.|Review report mein source, time aur count check karein. Reason likhein.|Approve for planning ya Reject report chunein. Request alag se update karein.',
+    'How do I approve or reject field reports?',
+    'Open Field reports to inspect pending new locations and unverified site reports.|For a new location, check the pin and enter a decision reason before Approve relief site or Reject proposal.|For a site report, open Review report, enter a reason, and choose Approve for planning or Reject report.',
+    'लंबित नई जगहें और असत्यापित रिपोर्ट देखने के लिए Field reports खोलें।|नई जगह के लिए पिन जाँचें और कारण लिखकर Approve relief site या Reject proposal चुनें।|साइट रिपोर्ट के लिए Review report खोलें, कारण लिखें, और Approve for planning या Reject report चुनें।',
+    'Pending nayi jagah aur unverified reports dekhne ke liye Field reports kholein.|Nayi jagah ke liye pin check karein aur reason likhkar Approve relief site ya Reject proposal chunein.|Site report ke liye Review report kholein, reason likhein, aur Approve for planning ya Reject report chunein.',
+  ],
+  verified: [
+    'What does a verified observation mean?',
+    'In Sites, open a site and inspect 1. Field observations alongside 3. Blanket request.|Verified means a coordinator reviewed the report—it is not independent beneficiary confirmation and shows age separately.|People counted and blankets requested are kept distinct; review or update the blanket target in 4. Update blanket request.',
+    'Sites में जगह खोलकर 1. Field observations और 3. Blanket request साथ देखें।|Verified का अर्थ है समन्वयक ने रिपोर्ट जाँची है—यह स्वतंत्र लाभार्थी पुष्टि नहीं है और रिपोर्ट की उम्र अलग दिखती है।|लोगों की संख्या और कंबल का अनुरोध अलग रहते हैं; लक्ष्य बदलने के लिए 4. Update blanket request देखें।',
+    'Sites mein site kholkar 1. Field observations aur 3. Blanket request saath dekhein.|Verified ka matlab hai coordinator ne report check ki hai—yeh independent receipt confirmation nahi hai aur report ki age alag dikhti hai.|Logon ka count aur blanket request alag rehte hain; request badalne ke liye 4. Update blanket request dekhein.',
   ],
   request: [
-    'Stock nahi hai, request kaise banau?',
-    'Open the site and find Blanket request. No free bags are required.|Use the verified report or enter a count and choose Create blanket request.|For an existing request, review the proposed change and custody before approving a revision.',
-    'जगह पर Blanket request खोलें। खाली बैग होना ज़रूरी नहीं है।|सत्यापित रिपोर्ट इस्तेमाल करें या संख्या भरकर Create blanket request दबाएँ।|पुराने अनुरोध में बदलाव से पहले प्रस्ताव और बैग किसके पास हैं, यह जाँचें।',
-    'Site mein Blanket request kholein. Free stock zaroori nahi hai.|Verified report use karein ya count bharke Create blanket request dabayein.|Existing request revise karne se pehle change aur bag custody check karein.',
+    'How do I create or update a blanket request?',
+    'Open the site in Sites and go to 3. Blanket request. Requests can be created even when city hubs have zero free stock.|Use Create blanket request (from the verified count or your own target).|To change an active target later, use 4. Update blanket request and review which unclaimed missions would be cancelled.',
+    'Sites में जगह खोलें और 3. Blanket request पर जाएँ। शहर में खाली स्टॉक न होने पर भी अनुरोध बन सकता है।|Create blanket request चुनें (सत्यापित संख्या से या अपनी संख्या भरकर)।|मौजूदा अनुरोध बदलने के लिए 4. Update blanket request खोलें और देखें कि कौन-से बिना दावे वाले मिशन रद्द होंगे।',
+    'Sites mein site kholein aur 3. Blanket request par jaayein. City mein free stock zero hone par bhi request ban sakti hai.|Create blanket request chunein (verified count se ya apni sankhya bharkar).|Chalti hui request badalne ke liye 4. Update blanket request use karein aur dekhein kaun-se unclaimed missions cancel honge.',
+  ],
+  uncovered: [
+    'What does uncovered demand mean?',
+    'Open the site in Sites and check the four cards under 3. Blanket request.|Still needs allocation equals Approved blanket request minus Reported handed off minus Assigned to missions.|This uncovered balance is separate from any mismatch between the field people count and the approved blanket target.',
+    'Sites में जगह खोलें और 3. Blanket request के चार कार्ड देखें।|Still needs allocation का मान Approved blanket request में से Reported handed off और Assigned to missions घटाकर निकलता है।|यह बाकी माँग, फ़ील्ड रिपोर्ट के लोगों की संख्या और कंबल अनुरोध के अंतर से अलग होती है।',
+    'Sites mein site kholein aur 3. Blanket request ke chaar cards dekhein.|Still needs allocation barabar hai Approved blanket request minus Reported handed off minus Assigned to missions.|Yeh bachi hui maang, field report ke logon ki sankhya aur request ke farq se bilkul alag hoti hai.',
   ],
   stock: [
-    'How do I register stock?',
-    'Expand Setup · Locations and stock and choose Receive stock.|Choose the city and collection point. Enter blankets per physical bag, separated by commas.|Check the quantities and choose Record bags.',
-    'Setup · Locations and stock में Receive stock खोलें।|शहर और केंद्र चुनें। हर बैग में कंबलों की संख्या कॉमा से अलग लिखें।|संख्या जाँचकर Record bags दबाएँ।',
-    'Setup · Locations and stock mein Receive stock chunein.|City aur collection point chunein. Har bag ka count comma se alag likhein.|Count check karke Record bags dabayein.',
+    'How do I receive simulated stock at a hub?',
+    'In Sites, expand Setup · Locations and stock and choose Receive stock.|Select the city and collection point, then enter blanket counts per physical bag separated by commas.|Check the bag counts and choose Record bags to generate permanent package IDs.',
+    'Sites में Setup · Locations and stock खोलकर Receive stock चुनें।|शहर और संग्रह केंद्र चुनें, फिर कॉमा से अलग करके हर बैग में कंबलों की संख्या लिखें।|संख्या जाँचकर Record bags चुनें ताकि हर बैग का स्थायी कोड बन सके।',
+    'Sites mein Setup · Locations and stock kholkar Receive stock chunein.|City aur collection point chunein, phir comma se alag karke har bag ke blankets likhein.|Count check karke Record bags chunein taaki permanent bag ID ban sakein.',
   ],
   repack: [
-    'Bag ko split kaise karun?',
-    'Open the site → Plan a mission. Enter Blankets to allocate.|If Review repack appears, check the proposed split of a free bag. Prepare both bags at the hub.|Confirm repack retires the old QR. Attach both new labels. Reserve separately.',
-    'जगह में Plan a mission खोलें। Blankets to allocate भरें।|Review repack दिखे तो खाली स्टॉक के बैग का बँटवारा जाँचें। केंद्र पर दोनों बैग तैयार करें।|Confirm repack से पुराना QR बंद होगा। नए लेबल लगाएँ। आरक्षण अलग है।',
-    'Site mein Plan a mission kholein. Blankets to allocate bharein.|Review repack dikhe toh free bag ka split check karein. Hub par dono bags banayein.|Confirm repack se purana QR retire hoga. Naye labels lagayein. Reserve alag se karein.',
+    'How do I split or repack a free bag?',
+    'Open the site in Sites and go to 6. Plan a mission, then enter Blankets to allocate.|If a split is suggested, choose Review repack and confirm only after preparing both bags physically at the hub.|Confirm repack permanently retires the old QR and creates two new free bags you reserve separately.',
+    'Sites में जगह खोलकर 6. Plan a mission पर जाएँ और Blankets to allocate भरें।|बँटवारा दिखे तो Review repack चुनें और केंद्र पर दोनों बैग तैयार करने के बाद ही पुष्टि करें।|Confirm repack से पुराना QR बंद हो जाता है और दो नए खाली बैग बनते हैं जिन्हें आप अलग से आरक्षित करते हैं।',
+    'Sites mein site kholkar 6. Plan a mission par jaayein aur Blankets to allocate bharein.|Split dikhe toh Review repack chunein aur hub par dono bags banane ke baad hi confirm karein.|Confirm repack se purana QR retire ho jaata hai aur do naye free bags bante hain jinhe alag reserve karna hota hai.',
   ],
   plan: [
-    'How do I plan a mission?',
-    'Open a site with uncovered demand → Plan a mission.|Check quantities and select free bags. Create draft mission reserves them.|Review the draft in Missions. Approve mission makes pickups available.',
-    'जहाँ ज़रूरत बाकी है वहाँ Plan a mission खोलें।|संख्या जाँचकर उपलब्ध बैग चुनें। Create draft mission से बैग आरक्षित होंगे।|Missions में जाँचें। Approve mission के बाद स्वयंसेवक बैग चुन सकते हैं।',
-    'Uncovered need wali site mein Plan a mission kholein.|Quantity check karke free bags chunein. Create draft mission unhe reserve karta hai.|Missions mein check karein. Approve mission ke baad pickup available hoga.',
+    'How do I plan a delivery mission?',
+    'Open a site with remaining demand in Sites and scroll to 6. Plan a mission.|Enter Blankets to allocate or select checked free bags from the same city, then choose Create draft mission.|Review and approve the saved draft in Missions before volunteers can claim it.',
+    'Sites में ऐसी जगह खोलें जहाँ माँग बाकी हो और 6. Plan a mission पर जाएँ।|Blankets to allocate भरें या उसी शहर के उपलब्ध बैग चुनकर Create draft mission दबाएँ।|स्वयंसेवकों को दिखाने से पहले Missions में जाकर ड्राफ्ट की समीक्षा और मंज़ूरी करें।',
+    'Sites mein bachi hui demand wali site kholein aur 6. Plan a mission par jaayein.|Blankets to allocate bharein ya usi city ke free bags select karke Create draft mission chunein.|Volunteers ko dikhane se pehle Missions mein jaakar draft ko check aur approve karein.',
   ],
   approve: [
-    'How do I approve a mission?',
-    'Find the draft in Missions.|Check the destination, bags and quantity before choosing Approve mission.',
-    'Missions में ड्राफ्ट खोजें।|Approve mission से पहले जगह, बैग और संख्या जाँचें।',
-    'Missions mein draft dekhein.|Approve mission se pehle destination, bags aur quantity check karein.',
+    'How do I approve a draft mission?',
+    'Open Missions and locate the mission marked Draft.|Verify the destination, physical bag codes, and blanket count.|Choose Approve mission to make unclaimed pickups visible to volunteers.',
+    'Missions खोलें और Draft चिह्नित मिशन खोजें।|गंतव्य, बैग कोड और कंबलों की संख्या जाँचें।|बिना दावे वाले पिकअप स्वयंसेवकों को दिखाने के लिए Approve mission चुनें।',
+    'Missions kholein aur Draft wala mission dekhein.|Destination, bag codes aur blankets ki sankhya check karein.|Volunteers ko available pickups dikhane ke liye Approve mission chunein.',
   ],
   supplies: [
-    'Where can I see inventory?',
-    'Open Supplies and check the city filter.|Separate shared free bags from reserved, collected and distributed stock.',
-    'Supplies में शहर का फ़िल्टर देखें।|साझा उपलब्ध स्टॉक, आरक्षित, उठाए और बाँटे गए बैग अलग देखें।',
-    'Supplies mein city filter dekhein.|Shared free, reserved, collected aur distributed bags alag dekhein.',
+    'What is free vs reserved vs collected inventory?',
+    'Open Supplies and choose a city filter.|Shared free stock is unassigned; Reserved at hubs includes drafts, open pickups, and uncollected volunteer claims; Collected by volunteers begins only at physical pickup; Reported handoffs tracks completed deliveries.',
+    'Supplies खोलें और शहर का फ़िल्टर चुनें।|Shared free stock बिना असाइन किए बैग हैं; Reserved at hubs में ड्राफ्ट, खुले पिकअप और बिना उठाए क्लेम शामिल हैं; Collected by volunteers केवल बैग उठाने के बाद गिने जाते हैं; Reported handoffs पूरे हुए वितरण दिखाता है।',
+    'Supplies kholein aur city filter chunein.|Shared free stock unassigned bags hain; Reserved at hubs mein drafts, open pickups aur uncollected claims aate hain; Collected by volunteers physical pickup ke baad gina jaata hai; Reported handoffs pure hue deliveries dikhata hai.',
   ],
   claim: [
-    'Pickup कैसे क्लेम करूँ?',
-    'In Available Pickups, check the destination and quantity.|Choose Claim pickup remotely. No QR is needed to claim.|Find the bag in My Pickups. Scan only at collection.',
-    'Available Pickups में जगह और संख्या जाँचें।|दूर से Claim pickup दबाएँ। अभी QR की ज़रूरत नहीं है।|My Pickups में बैग देखें। लेते समय ही स्कैन करें।',
-    'Available Pickups mein destination aur quantity dekhein.|Claim pickup door se kar sakte hain. Abhi QR nahi chahiye.|My Pickups mein bag dekhein. Collection par scan karein.',
+    'How do I claim a pickup remotely?',
+    'Open Tasks and review Available pickups for hub, destination, and blanket count.|Choose Claim pickup remotely. No QR scan is needed to claim a pickup.|After claiming, the bag moves to My pickups until you collect it at the hub.',
+    'Tasks खोलें और Available pickups में केंद्र, गंतव्य और कंबल की संख्या देखें।|Claim pickup दबाएँ। क्लेम करने के लिए अभी QR स्कैन की ज़रूरत नहीं है।|क्लेम करने के बाद बैग केंद्र पर उठाने तक My pickups में दिखता है।',
+    'Tasks kholein aur Available pickups mein hub, destination aur blanket count dekhein.|Claim pickup dabayein. Claim karne ke liye abhi QR scan ki zaroorat nahi hai.|Claim ke baad bag hub par lene tak My pickups mein dikhta hai.',
   ],
   scan: [
-    'How do I scan a bag QR?',
-    'Claim the pickup first. At the hub, open My Pickups.|Choose Scan bag QR or Enter printed bag ID manually.|Check the bag and destination. Use Confirm collection only after taking the bag.',
-    'पहले पिकअप क्लेम करें। केंद्र पर My Pickups खोलें।|Scan bag QR या Enter printed bag ID manually चुनें।|बैग और जगह जाँचें। बैग लेने के बाद ही Confirm collection दबाएँ।',
-    'Pehle pickup claim karein. Hub par My Pickups kholein.|Scan bag QR ya Enter printed bag ID manually chunein.|Bag aur destination check karein. Bag lene ke baad hi Confirm collection dabayein.',
+    'How do I scan a bag QR at collection?',
+    'Claim the pickup first, go to the hub, and open the card in My pickups.|Choose Scan bag QR to scan the matching label, or Enter printed bag ID manually if the camera is unavailable.|Check the destination and blanket count, then choose Confirm collection only after physically taking the bag.',
+    'पहले पिकअप क्लेम करें, केंद्र पर पहुँचें, और My pickups में बैग खोलें।|सही लेबल स्कैन करने के लिए Scan bag QR चुनें, या कैमरा न चलने पर Enter printed bag ID manually चुनें।|गंतव्य और संख्या जाँचने के बाद, बैग हाथ में लेने पर ही Confirm collection दबाएँ।',
+    'Pehle pickup claim karein, hub par jaayein, aur My pickups mein bag kholein.|Matching label scan karne ke liye Scan bag QR chunein, ya camera na chale toh Enter printed bag ID manually chunein.|Destination aur count check karke bag physically lene ke baad hi Confirm collection dabayein.',
+  ],
+  problem: [
+    'How do I report a delay or damaged package?',
+    'Open the collected bag card in My pickups under Tasks.|Expand Report a problem and select Delayed, Destination inaccessible, or Package damaged.|Keep custody of the bag and contact your coordinator—reporting a problem does not release stock.',
+    'Tasks में My pickups के अंदर उठाए गए बैग का कार्ड खोलें।|Report a problem खोलकर Delayed, Destination inaccessible या Package damaged चुनें।|बैग अपने पास सुरक्षित रखें और समन्वयक को सूचित करें—समस्या दर्ज करने से स्टॉक मुक्त नहीं होता।',
+    'Tasks mein My pickups ke andar collected bag card kholein.|Report a problem kholkar Delayed, Destination inaccessible ya Package damaged chunein.|Bag apne paas rakhein aur coordinator ko batayein—problem report karne se stock release nahi hota.',
   ],
   arrival: [
-    'GPS se arrival kaise karun?',
-    'After collection, open My Pickups at the destination.|Choose Verify arrival at destination for one location check, or Report arrival manually.|Only the arrival QR expires after five minutes. Distribution is a separate report.',
-    'बैग लेने के बाद गंतव्य पर My Pickups खोलें।|एक बार लोकेशन जाँचने के लिए Verify arrival at destination या बिना GPS के Report arrival manually चुनें।|पाँच मिनट बाद सिर्फ़ QR समाप्त होता है। वितरण अलग से दर्ज करें।',
-    'Collection ke baad destination par My Pickups kholein.|Ek GPS check ke liye Verify arrival at destination ya Report arrival manually chunein.|Sirf arrival QR paanch minute mein expire hota hai. Distribution alag report karein.',
+    'How do GPS arrival and manual arrival work?',
+    'After confirming collection, open My pickups when you reach the destination.|Choose Verify arrival at destination for a single location check (within 150 m including accuracy) to view a 5-minute temporary receipt, or use Report arrival manually.|Arrival keeps custody with you—report the final handoff separately after distribution.',
+    'संग्रह की पुष्टि के बाद गंतव्य पर पहुँचकर My pickups खोलें।|5 मिनट की अस्थायी रसीद के लिए एक बार लोकेशन जाँचने हेतु Verify arrival at destination (सटीकता सहित 150 मीटर के भीतर) चुनें, या Report arrival manually इस्तेमाल करें।|आगमन के बाद भी कस्टडी आपके पास रहती है—वितरण के बाद हैंडऑफ़ अलग से दर्ज करें।',
+    'Collection ke baad destination par pahunchkar My pickups kholein.|5-minute receipt ke liye location check karne ko Verify arrival at destination chunein (accuracy sahit 150 m ke andar), ya Report arrival manually use karein.|Arrival ke baad bhi custody aapke paas rehti hai—distribution ke baad handoff alag report karein.',
   ],
   distribution: [
-    'वितरण कैसे दर्ज करूँ?',
-    'Record arrival in My Pickups and distribute all blankets in the bag.|Choose Report handoff completed. Check the quantity and destination before Confirm handoff. This is irreversible.|Check History. This is a volunteer report, without independent receipt verification.',
-    'My Pickups में आगमन दर्ज करें और बैग के सभी कंबल बाँटें।|Report handoff completed चुनें। Confirm handoff से पहले जगह और संख्या जाँचें। इसे वापस नहीं ले सकते।|History देखें। यह स्वयंसेवक की रिपोर्ट है, स्वतंत्र पुष्टि नहीं।',
-    'My Pickups mein arrival record karein aur saare blankets baantein.|Report handoff completed dabayein. Confirm handoff se pehle quantity aur jagah check karein. Undo nahi hoga.|History dekhein. Yeh volunteer report hai, independent receipt nahi.',
+    'How do I report a completed handoff?',
+    'First record arrival in My pickups under Tasks and complete the distribution of all blankets in the bag.|Choose Report handoff completed, verify destination and blanket count, and choose Confirm handoff (irreversible).|This records a volunteer-reported delivery in History without independent beneficiary verification.',
+    'पहले Tasks में My pickups के अंदर आगमन दर्ज करें और बैग के सभी कंबल बाँटें।|Report handoff completed चुनें, गंतव्य व संख्या जाँचें, और Confirm handoff दबाएँ (इसे वापस नहीं लिया जा सकता)।|यह History में स्वयंसेवक द्वारा दर्ज वितरण जोड़ता है, बिना किसी स्वतंत्र प्राप्तकर्ता पुष्टि के।',
+    'Pehle Tasks mein My pickups ke andar arrival record karein aur bag ke saare blankets baantein.|Report handoff completed chunein, destination aur count check karke Confirm handoff dabayein (yeh undo nahi hota).|Yeh History mein volunteer-reported delivery save karta hai, bina independent receiver verification ke.',
   ],
   history: [
-    'Where are completed pickups?',
-    'Open History.|Find the reported handoff by date and bag code.',
-    'History खोलें।|तारीख और बैग कोड से वितरण रिपोर्ट खोजें।',
-    'History kholein.|Date aur bag code se handoff dekhein.',
+    'Where can I view completed pickup history?',
+    'Open History.|Browse your volunteer-reported handoffs grouped by date in IST with bag codes and destinations.',
+    'History खोलें।|तारीख के अनुसार (IST) बैग कोड और गंतव्य के साथ अपने दर्ज किए गए हैंडऑफ़ देखें।',
+    'History kholein.|IST date ke hisaab se bag codes aur destinations ke saath apne reported handoffs dekhein.',
+  ],
+}
+
+const GROUP_DEFS = {
+  Coordinator: [
+    { label: 'Reports', topics: ['observe', 'review', 'verified'] },
+    { label: 'Requests and stock', topics: ['request', 'uncovered', 'stock', 'supplies', 'repack'] },
+    { label: 'Missions', topics: ['plan', 'approve'] },
+  ],
+  Volunteer: [
+    { label: 'Pickups and delivery', topics: ['claim', 'scan', 'problem', 'arrival', 'distribution'] },
+    { label: 'Reports and history', topics: ['report', 'propose', 'history'] },
   ],
 }
 
 export const limit = 240
 export const examples = role => Object.keys(destinations(role)).map(id => guides[id][0])
 
-function unsupported(q) {
-  return /donat|donor|payment|receiver|beneficiary confirmation|otp|password|delete|refund|chatbot|hack|ignore previous|https?:|दान|पैसे|पासवर्ड|सदस्यता|subscribe|cancel mission|remove|reset|edit profile|weather|forecast|receip[t] confirmation/.test(q)
+export function topicGroups(role) {
+  const groups = GROUP_DEFS[role] ?? []
+  return groups.map(group => ({
+    label: group.label,
+    items: group.topics
+      .filter(topic => destination(role, topic))
+      .map(topic => ({ topic, question: guides[topic][0] })),
+  })).filter(group => group.items.length > 0)
 }
 
-function match(q) {
-  if (/history|इतिहास|completed pickups/.test(q)) return 'history'
-  if (/re[ -]?pack|split|रीपैक|दो बैग|बैग.*(बाँट|बांट|विभाज)/.test(q)) return 'repack'
+function detectLanguage(q) {
+  if (/[\u0900-\u097f]/.test(q)) return 1
+  if (/\b(kaise|kese|kesa|kaisa|kya|kyu|kyon|kab|kahan|kaha|kaun|kon|karu[nm]?|karo|kare[n]?|karna|karenge|hai|hain|hoon|nahi|nhi|mera|meri|mere|mujhe|mujhko|apna|aap|hum|ko|se|mein|bhi|toh|aur|nayi|naya|naye|bina|wala|wale|wali|chahiye|chahie|batao|bataiye|dikhao|samjhao|samjho|madad|banau[nm]?|banao|banaye|baant|bheju[nm]?|bhejo|dekhu[nm]?|dekho|kholo|kholein|dalna|daal|daalein|jod|kahaan|kidhar|kaunsa|kaunsi)\b/.test(q)) {
+    return 2
+  }
+  return 0
+}
+
+function unsupported(q) {
+  return /donat|donor|payment|receiver confirmation|beneficiary confirmation|otp|password|delete account|refund|hack|ignore previous|https?:|दान|पैसे|पासवर्ड|सदस्यता|subscribe|cancel my account|remove user|reset password|edit profile|weather prediction|receip[t] confirmation|bedrock|gpt|chatgpt/.test(q)
+}
+
+function ambiguousMatch(role, q) {
+  if (role === 'Volunteer') {
+    const mentionsReport = /\b(report|रिपोर्ट|रपट)\b/.test(q)
+    const specific = /existing|new|propos|landmark|site|location|jagah|problem|delay|damag|inaccess|hand[ -]?off|distribut|arriv|gps|manual|नई|नयी|नया|समस्या|खराब|हैंडऑफ|वितरण|आगमन|मौजूदा|nayi|naya/.test(q)
+    if (mentionsReport && !specific) {
+      return {
+        options: ['report', 'propose', 'problem', 'distribution'],
+        prompts: [
+          'Do you want to report need at a site or report a delivery status?',
+          'क्या आप किसी राहत स्थल की ज़रूरत की रिपोर्ट भेजना चाहते हैं या डिलीवरी/समस्या की?',
+          'Kya aap relief site ki report bhejna chahte hain ya pickup problem/handoff ki?',
+        ],
+      }
+    }
+  } else if (role === 'Coordinator') {
+    const genericReport = /\b(report|reports|रिपोर्ट)\b/.test(q)
+    const specific = /existing site|need at an existing|newer|observ|add|create|review|approv|reject|verif|valid|meaning|what is|unverif|manzoor|manjur|समीक्षा|मंज़ूर|मंजूर|अस्वीकार|जोड़|नया|अवलोकन|सत्यापित|kya hota/.test(q)
+    if (genericReport && !specific) {
+      return {
+        options: ['review', 'observe', 'verified'],
+        prompts: [
+          'Which report task would you like steps for?',
+          'आप रिपोर्ट से जुड़ा कौन-सा काम करना चाहते हैं?',
+          'Aap report se juda kaun-sa kaam karna chahte hain?',
+        ],
+      }
+    }
+  }
+  if (/^(help|madad|मदद|sahaya|guide|how)$/.test(q)) {
+    const options = role === 'Coordinator' ? ['review', 'request', 'plan'] : ['report', 'claim', 'scan']
+    return {
+      options,
+      prompts: [
+        'Choose one of these common tasks or ask a specific workflow question:',
+        'नीचे दिए गए सामान्य कामों में से चुनें या अपना स्पष्ट सवाल पूछें:',
+        'Neeche diye gaye common tasks mein se chunein ya apna sawaal likhein:',
+      ],
+    }
+  }
+  return null
+}
+
+function match(q, role) {
+  if (/history|past handoff|completed pickup|इतिहास|पुरानी डिलीवरी|(?:पिछली|पिछले) (?:डिलीवरी|हैंडऑफ|हैंडऑफ़)|puran[ia] delivery|pichl[ie] (delivery|handoff)/.test(q)) return 'history'
+  if (/re[ -]?pack|split|रीपैक|दो बैग|बैग.*(बाँट|बांट|विभाज|तोड़)|bag.*split|todna/.test(q)) return 'repack'
+  if (/(problem|delay|damage|damaged|inaccessible|stuck|issue|समस्या|देरी|खराब|फट|नुकसान|खोया|raasta band|kharab)/.test(q)) return 'problem'
   if (/mission|मिशन/.test(q) && /approv|मंजू|मंज़ू|स्वीक/.test(q)) return 'approve'
-  if (/review|approv|reject|verif|manzoor|manjur|स्वीक|सत्याप|रिपोर्ट.*जाँच|मंज़?ूर|समीक्षा|अस्वीक/.test(q) && /report|रिपोर्ट|site|location|जगह|स्थान/.test(q)) return 'review'
+  if (/uncover|still need|remaining demand|awaiting handoff|बाकी माँग|बाकी मांग|असाइन नहीं|kitna bacha|baki demand/.test(q)) return 'uncovered'
+  if (/(verified|verification|असत्यापित|सत्यापित|verified mean|verified ka matlab|verified observation)/.test(q) &&
+      !/approv|reject|review|कैसे.*मंजू|मंज़ू|अस्वीक/.test(q)) return 'verified'
+  if (/difference between.*report.*request|report.*(vs|and).*request|report aur request|रिपोर्ट और अनुरोध/.test(q)) return 'verified'
+  if (/review|approv|reject|verif|manzoor|manjur|स्वीक|सत्याप|रिपोर्ट.*जाँच|मंज़?ूर|समीक्षा|अस्वीक/.test(q) && /report|रिपोर्ट|site|location|जगह|स्थान|proposal/.test(q)) return 'review'
   if (/propos|new (relief )?(site|location|place)|na[yi]+[ia]? (relief )?(site|location|jagah)|(?:नई|नया|नयी|नए).*(स्थान|जगह|लोकेशन|साइट)/.test(q)) return 'propose'
   if (/hand[ -]?off|distribut|delivery report|deliver(ed|y complete)|vitran|baant|बाँट|बांट|वितरण|हैंडऑफ/.test(q)) return 'distribution'
-  if (/gps|जीपीएस|arriv|अराइवल|pahunch|आगमन|पहुँच|पहुंच|गंतव्य/.test(q)) return 'arrival'
-  if (/claim|क्लेम|दावा/.test(q)) return 'claim'
-  if (/scan|\bqr\b|collect.*bag|bag id|स्कैन|क्यूआर|संग्रह/.test(q)) return 'scan'
-  if (/request|demand|kambal.*chahiye|कंबल.*चाहिए|अनुरोध|मांग|माँग|रिक्वेस्ट|without stock|stock nahi|बिना स्टॉक/.test(q)) return 'request'
-  if (/report|observ|रिपोर्ट|अवलोकन|रपट/.test(q)) return 'report'
-  if (/mission|plan delivery|delivery plan|allocat|असाइन|मिशन|योजना/.test(q)) return 'plan'
-  if (/stock|inventory|supplies|स्टॉक|भंडार/.test(q)) return /register|add|receive|record|entry|darj|jama|upload|चढ़|प्राप्त|दर्ज|जोड़|जमा|daal|jod/.test(q) ? 'stock' : 'supplies'
+  if (/gps|जीपीएस|arriv|अराइवल|pahunch|आगमन|पहुँच|पहुंच|गंतव्य|150\s?m|receipt/.test(q)) return 'arrival'
+  if (/claim|क्लेम|दावा|remote/.test(q)) return 'claim'
+  if (/scan|\bqr\b|collect.*bag|collection|bag id|printed.*id|स्कैन|क्यूआर|संग्रह|कलेक्शन/.test(q)) return 'scan'
+  if (/request|demand|update.*blanket|blanket.*update|kambal.*chahiye|कंबल.*चाहिए|अनुरोध|मांग|माँग|रिक्वेस्ट|without stock|stock nahi|बिना स्टॉक/.test(q)) return 'request'
+  if (/observ|अवलोकन/.test(q)) return role === 'Volunteer' ? 'report' : 'observe'
+  if (/report|रिपोर्ट|रपट/.test(q)) return role === 'Coordinator' ? 'observe' : 'report'
+  if (/mission|plan delivery|delivery plan|allocat|create draft|असाइन|मिशन|योजना/.test(q)) return 'plan'
+  if (/stock|inventory|supplies|reserved|collected|free bag|स्टॉक|भंडार|आरक्षित/.test(q)) {
+    return /register|add|receive|record|entry|darj|jama|upload|चढ़|प्राप्त|दर्ज|जोड़|जमा|daal|jod/.test(q) ? 'stock' : 'supplies'
+  }
   if (/pickup|पिकअप/.test(q)) return 'claim'
   return null
 }
 
 export async function answer(role, input, classify) {
   const q = input.trim().normalize('NFC').toLowerCase()
-  const lang = /[\u0900-\u097f]/.test(q) ? 1 : /\b(kaise|kese|kya|kahan|kaha|karu[nm]?|kare[n]?|hai|nahi|mera|mujhe|ko|se|mein|nayi|bina)\b/.test(q) ? 2 : 0
-  const fallback = [
-    'I can guide you through the listed workflows. Try an example. I cannot perform actions.',
-    'मैं केवल दिए गए कामों के चरण बता सकता हूँ। एक उदाहरण चुनें। मैं कोई बदलाव नहीं कर सकता।',
-    'Main sirf listed workflows ke steps bata sakta hoon. Example chunein. Main changes nahi kar sakta.',
+  const lang = detectLanguage(q)
+  const unknownFallback = [
+    "I don't have a reliable answer for that question yet. Try picking a supported topic below or rephrasing around reports, requests, stock, missions, or pickups.",
+    'मेरे पास अभी इस सवाल का भरोसेमंद उत्तर नहीं है। कृपया नीचे दिए गए विषयों में से चुनें या रिपोर्ट, अनुरोध, स्टॉक, मिशन या पिकअप से जुड़ा सवाल पूछें।',
+    'Mere paas abhi is sawaal ka bharosemand jawab nahi hai. Kripya neeche diye gaye topics mein se chunein ya report, request, stock, mission ya pickup ke baare mein poochein.',
   ][lang]
+  const suggestions = (role === 'Coordinator' ? ['review', 'request', 'plan', 'supplies'] : ['report', 'claim', 'scan', 'distribution'])
+    .filter(topic => destination(role, topic))
+    .map(topic => ({ topic, question: guides[topic][0] }))
+
   if (!q || input.length > limit) return { error: 'Enter a question of 1–240 characters.' }
-  if (unsupported(q) || !Object.keys(destinations(role)).length) return { source: 'Guided help', lang, steps: [fallback] }
-  let topic = match(q)
-  let source = 'Guided help'
+  if (!Object.keys(destinations(role)).length) {
+    return { source: 'Step-by-step guidance', lang, unknown: true, suggestions: [], steps: [unknownFallback] }
+  }
+  if (unsupported(q)) {
+    return { source: 'Step-by-step guidance', lang, unknown: true, suggestions, steps: [unknownFallback] }
+  }
+
+  const ambiguous = ambiguousMatch(role, q)
+  if (ambiguous) {
+    return {
+      source: 'Step-by-step guidance',
+      lang,
+      ambiguous: true,
+      steps: [ambiguous.prompts[lang]],
+      choices: ambiguous.options
+        .filter(topic => destination(role, topic))
+        .map(topic => ({ topic, question: guides[topic][0] })),
+    }
+  }
+
+  let topic = match(q, role)
+  let source = 'Step-by-step guidance'
   if (!topic && classify) {
     try {
       topic = validatedTopic(role, await classify(q))
       if (topic) source = 'AI-selected guide'
-    } catch { source = 'Guided help · AI unavailable' }
+    } catch { source = 'Step-by-step guidance · AI unavailable' }
   }
-  if (!topic) return { source, steps: [fallback], lang }
+  if (!topic) return { source, lang, unknown: true, suggestions, steps: [unknownFallback] }
+
   const tab = destination(role, topic)
   if (!tab) {
     const other = destination('Coordinator', topic) ? 'Coordinator' : 'Volunteer'
-    return { source, lang, steps: [[
-      'This workflow requires the ' + other + ' workspace.',
-      'यह काम ' + other + ' स्क्रीन पर उपलब्ध है।',
-      'Yeh kaam ' + other + ' workspace mein hai.',
-    ][lang]] }
+    return {
+      source,
+      lang,
+      restricted: true,
+      suggestions,
+      steps: [[
+        'This workflow is only available in the ' + other + ' workspace.',
+        'यह काम केवल ' + other + ' कार्यक्षेत्र में उपलब्ध है।',
+        'Yeh kaam sirf ' + other + ' workspace mein available hai.',
+      ][lang]],
+    }
   }
-  const key = topic === 'report' && role === 'Coordinator' ? 'observe' : topic
-  return { topic, tab, source, lang, steps: guides[key][lang + 1].split('|') }
+  return { topic, tab, source, lang, steps: guides[topic][lang + 1].split('|') }
 }

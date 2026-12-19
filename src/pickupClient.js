@@ -29,6 +29,11 @@ export function resolveRedirectConfig(rawRedirect = import.meta.env?.VITE_PICKUP
   }
 }
 
+
+export function repackRequest(token, body) {
+  return callJsonApi(api + '/repack', { token, method: 'POST', body, fetchImpl: globalThis.fetch,
+    timeoutMs: DEFAULT_TIMEOUT_MS, fallbackError: 'Repack could not be confirmed.' })
+}
 export function isPickupConfigured({
   apiUrl = api,
   loginUrl = login,

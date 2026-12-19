@@ -1,10 +1,12 @@
 # Mumbai field demonstration · December 19, 2026
 
-**Decision gate** — Preparation is safe tonight. No live changes have been approved by this checklist. Use fictional counts, a labelled prop and consenting teammates. Do not film recipients, private addresses, passwords, browser storage, auth headers or account IDs.
+**User-reported result** — On December 19 the operator completed a physical Mumbai logistics simulation on Amplify Job 7 (`9a41ef5`). Coordinator-created locations, stock intake, assignment, physical QR collection, GPS-supported arrival, the temporary arrival receipt and volunteer-reported handoff worked with real AWS transactions. No NGO partnership or independent receipt verification is claimed.
+
+**Repeat-run safety** — The December 18 checks and optional CLI procedure below are historical preparation notes. They do not describe the exact locations, bag IDs or account flows used on December 19. No live changes have been approved by this checklist. Use fictional counts, a labelled prop and consenting teammates. Do not film recipients, private addresses, passwords, browser storage, auth headers or account IDs.
 
 **Evidence key** — VERIFIED means a read-only production check on December 18. LOCALLY TESTED ONLY means the CLI, application logic or Lambda was exercised with simulated data. UNVERIFIED IN PRODUCTION means an operator must still check the device or real AWS result. A verified baseline does not certify tomorrow's state. Use the submission branch `feature/mission-recovery` plus the reviewed local changes. The older `master` branch lacks the integrated release.
 
-## Tonight · 60 minutes
+## Optional provisioning rehearsal
 
 ### 1. Check prerequisites · 0–10 min · VERIFIED baseline
 
@@ -82,19 +84,19 @@ Proceed with live operations only when separately authorised. If awaiting approv
 ### 7. Scan and sign in · UNVERIFIED IN PRODUCTION
 
 - [ ] Use Android Camera/Lens or iPhone Camera and tap the URL banner. Open the complete URL in Chrome or Safari before sign-in. Keep the same tab through Cognito. The client saves the bundle hint with PKCE state and verifier. Confirm the bag, quantity and current destination after returning.
-- [ ] Reload may require another login because the access token is held in memory. A full bundle fragment survives a normal reload. The deployed build's **Open bag actions** can change the fragment to a mission-specific code. Stay on the permanent link and scroll to the card, or reopen the original QR after reassignment. The local correction has not been published.
+- [ ] Reload may require another login because the access token is held in memory. A full bundle fragment survives a normal reload. Reopen the permanent bag QR after reassignment and confirm its current destination.
 - [ ] If the camera strips the fragment, paste the full saved URL. If the in-app browser loses state, start again in the normal browser. Refresh pickups before trusting an already open tab. Check both Google Maps links against the intended pins. They open coordinate searches, not guaranteed walking routes. Use prechecked offline pins if needed.
 
-The following camera and location steps require the updated Lambda and frontend. They are unverified on production.
+The operator reported successful in-app QR collection and GPS arrival. Treat the optional reassignment scenario below as a separate test.
 
 ### 8. Optional revision before any claim · LOCALLY TESTED ONLY
 
 - [ ] Film the approved Worli destination on the original QR. Submit a newer fictional observation of three at Worli via Volunteer → Report or coordinator Site Detail. Save field report. Coordinator refreshes and selects Verify this report.
-- [ ] Review Allocation review. Request 9 → 3, current active coverage 6 → 0, exactly one whole unclaimed M6F mission released. Stop if a different mission would be cancelled or any bag is locked. Approve revision and cancel listed missions only after review.
+- [ ] Open Need changed — review delivery plan. Request 9 → 3, current active coverage 6 → 0, exactly one whole unclaimed M6F mission released. Stop if a different mission would be cancelled or any bag is locked. Approve revision and cancel listed missions only after review.
 - [ ] The count revision and release are atomic. Rebooking is separate. If the three-blanket M3D is free, reserve and approve it for Worli to cover the remaining three. Otherwise show the gap honestly. Open the custom site, check its count and create and approve a separate six-blanket M6F mission as in the direct path.
 - [ ] Reopen the **same** QR. Confirm the new destination. Update the printed destination and retain the QR. The client supplies the mission hash automatically.
 
-### 9. Claim and carry · UNVERIFIED IN PRODUCTION
+### 9. Claim and carry · Physical journey reported successful, live race unverified
 
 - [ ] With two distinct volunteer accounts, open the same available task on both before claiming. Let the designated carrier claim first. Then try from the second still-open list. Expect a conflict and refresh, or an already-held status. Do not collect under the wrong account. With one volunteer, show the labelled local concurrency test instead.
 - [ ] The winning volunteer checks the bag and point, taps Claim pickup once if not already claimed, chooses **Scan bag QR** in the updated app, checks the match and confirms collection after taking the prop. If the camera fails, explicitly enter the printed bag ID. Verify With volunteers increased by six. Collection is not delivery. A claim can be released before collection only. Never attempt to reroute collected bags.

@@ -79,7 +79,7 @@ export function requestStore(db, table, getSiteCities = () => siteCities) {
     return rows.filter(Boolean)
   }
 
-  async function create({ siteId, requestedQuantity, clientRequestId }, subject) {
+  async function create({ siteId, requestedQuantity, clientRequestId }, subject, linkedWrites = () => []) {
     const cities = await getSiteCities()
     const item = {
       ...activeRequestKey(siteId),
@@ -96,7 +96,7 @@ export function requestStore(db, table, getSiteCities = () => siteCities) {
       ...operationKey(clientRequestId), requestId: item.requestId, siteId: item.siteId,
       requestedQuantity: item.requestedQuantity, createdBy: item.createdBy,
     }
-    await db.transactWriteItems({ TransactItems: [insert(item), insert(operation)] })
+    await db.transactWriteItems({ TransactItems: [insert(item), insert(operation), ...linkedWrites(item.requestId.S)] })
     return requestView(item, siteId, cities)
   }
 

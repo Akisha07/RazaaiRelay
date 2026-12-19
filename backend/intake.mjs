@@ -21,8 +21,8 @@ const invalid = message => ({ status: 400, message })
 const conflict = message => ({ status: 409, message })
 const clean = (s, max) => typeof s === 'string' && s.trim() && s.length <= max && !/[<>\p{Cc}]/u.test(s)
 
-export async function intake({ db, reliefTable, table, current, catalog, subject, body, stock }) {
-  const fields = stock ? ['pointId', 'bags'] : ['type', 'name', 'cityId', 'description', 'latitude', 'longitude']
+export async function intake({ db, reliefTable, table, current, catalog, subject, body, stock, repack = false, siteWrites }) {
+  const fields = repack ? ['bundleId', 'pointId', 'bags'] : stock ? ['pointId', 'bags'] : ['type', 'name', 'cityId', 'description', 'latitude', 'longitude']
   if (!/^[a-f0-9-]{36}$/i.test(body.clientRequestId) ||
       Object.keys(body).some(k => k !== 'clientRequestId' && !fields.includes(k))) return invalid('Invalid intake request.')
   const signature = JSON.stringify(fields.map(k => body[k]))
@@ -41,6 +41,12 @@ export async function intake({ db, reliefTable, table, current, catalog, subject
       return invalid('Choose a hub and enter 1–10 whole bag quantities of 1–100,000 each.')
     }
     if (current.tasks.length + bags.length > 60) return conflict('Field bag limit reached. Contact the operator.')
+    const parent = repack && catalog.tasks.find(t => t.bundleId === body.bundleId)
+    if (repack) {
+      if (!parent || parent.pointId !== point.id || bags.length !== 2 ||
+          bags[0] + bags[1] !== parent.blankets) return invalid('Both new bags must add up to the original quantity at the same hub.')
+      if (current.retired?.[parent.bundleId]) return conflict('This bag was already repacked.')
+    }
     const ids = []
     for (const blankets of bags) {
       const code = randomUUID().slice(0, 8).toUpperCase()
@@ -49,9 +55,33 @@ export async function intake({ db, reliefTable, table, current, catalog, subject
         pointId: point.id, cityId: point.cityId }
       next.tasks.push(task)
       ids.push(task.bundleId)
-      writes.push({ Put: { TableName: table, Item: seedItem(task), ConditionExpression: 'attribute_not_exists(bundleId)' } })
+      writes.push({ Put: { TableName: table, Item: { ...seedItem(task),
+        ...(parent && { parentBundleId: { S: parent.bundleId } }) }, ConditionExpression: 'attribute_not_exists(bundleId)' } })
     }
     result = { bundleIds: ids }
+    if (parent) {
+      const at = new Date().toISOString()
+      next.retired ??= {}
+      next.retired[parent.bundleId] = { children: ids, at, pointId: parent.pointId, blankets: parent.blankets }
+      result.parentBundleId = parent.bundleId
+      // This predicate competes with the existing reservation transaction.
+      // A draft, approval or any custody transition makes the split fail.
+      writes.push({ Update: {
+        TableName: table, Key: { bundleId: { S: parent.bundleId } },
+        ConditionExpression: '#state = :free AND taskId = :task AND pointId = :point AND blankets = :count ' +
+          'AND cityId = :city AND #code = :code AND demo = :demo AND attribute_not_exists(#owner) AND attribute_not_exists(missionId) ' +
+          'AND attribute_not_exists(missionState) AND attribute_not_exists(assignmentId) AND attribute_not_exists(claimId) ' +
+          'AND attribute_not_exists(pickedUpAt) AND attribute_not_exists(deliveredAt) AND attribute_not_exists(arrivedAt)',
+        UpdateExpression: 'SET #state = :retired, repackedAt = :at, repackedBy = :actor, childBundleIds = :ids',
+        ExpressionAttributeNames: { '#state': 'state', '#owner': 'owner', '#code': 'code' },
+        ExpressionAttributeValues: {
+          ':free': { S: 'AVAILABLE' }, ':demo': { BOOL: true }, ':retired': { S: 'REPACKED' }, ':at': { S: at },
+          ':actor': { S: subject }, ':ids': { L: ids.map(S => ({ S })) },
+          ':task': { S: parent.taskId }, ':city': { S: parent.cityId }, ':code': { S: parent.code },
+          ':point': { S: parent.pointId }, ':count': { N: String(parent.blankets) },
+        },
+      } })
+    }
   } else {
     const { type, cityId, latitude, longitude, name, description = '' } = body
     if (!['site', 'point'].includes(type) || !['mumbai', 'delhi'].includes(cityId) ||
@@ -65,6 +95,7 @@ export async function intake({ db, reliefTable, table, current, catalog, subject
     next[type === 'point' ? 'points' : 'sites'].push({ id, areaName: area, cityId, latitude, longitude,
       description: description.trim(), fieldPin: true })
     result = { placeId: id }
+    if (siteWrites) writes.push(...siteWrites(id))
   }
   next.operations.push({ id: body.clientRequestId, subject, signature, at: Date.now(), result })
   writes.push({ Put: { TableName: reliefTable, Item: { ...key, data: { S: JSON.stringify(next) } },

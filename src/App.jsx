@@ -8,13 +8,14 @@ import {
   fieldRequest,
   loadWorkspace,
   missionRequest,
+  repackRequest,
   reliefRequest,
   scannedBundle,
   signIn,
   signOut,
   switchAccount,
 } from './pickupClient'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { fetchWeather } from './weather'
 import { takeSelection } from './draftRecovery'
 import { bagCode, flagEarlierCounts } from './drift'
@@ -27,6 +28,7 @@ import {
   formatLinkedMissionConflict,
 } from './operations'
 import { createInitialDemoState, DEFAULT_FRESHNESS_THRESHOLDS } from './reliefDomain'
+import { ReportInbox } from './ReportInbox'
 import { SitesView } from './SitesView'
 import { SiteDetailView } from './SiteDetailView'
 import { SuppliesView } from './SuppliesView'
@@ -150,6 +152,45 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
     return () => controller.abort()
   }, [session])
 
+  const [pollError, setPollError] = useState(false)
+  const polling = useRef(false)
+  const refreshCoverage = useEffectEvent(async () => {
+    if (!session || awsBusy || polling.current || document.hidden) return
+    const generation = fieldGeneration.current
+    polling.current = true
+    try {
+      const [missions, needs] = await Promise.all([missionRequest(session.token), reliefRequest(session.token)])
+      if (generation !== fieldGeneration.current) return
+
+      // A handoff changes which observations predate delivery. Refresh
+      // the evidence on version changes without polling all logs every tick.
+      const changed = needs.requests.some(next => !awsRequestsState.items.some(prev =>
+        prev.requestId === next.requestId && prev.version === next.version))
+      if (changed || tab === 'Field reports' || field.status === 'error') {
+        const evidence = await fieldRequest(session.token)
+        if (generation !== fieldGeneration.current) return
+        setField({ ...evidence, status: 'ready' })
+      }
+      setLiveAwsData(missions)
+      setAwsRequestsState({ status: 'ready', items: needs.requests })
+      setPollError(false)
+    } catch (err) {
+      if (generation !== fieldGeneration.current) return
+      if (err.status === 401) session.onExpired(401)
+      setPollError(true)
+    } finally { polling.current = false }
+  })
+  useEffect(() => {
+    if (!session) return
+    const refresh = () => refreshCoverage()
+    const interval = setInterval(refresh, 20000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [session])
+
   async function syncLiveAws({ siteId } = {}) {
     if (!session?.token) return { expired: false, data: liveAwsData, requests: awsRequestsState.items }
     const generation = ++fieldGeneration.current
@@ -252,6 +293,24 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
     }
   }
 
+  async function handleRepack(body) {
+    if (!session || awsBusy) return
+    setAwsBusy(true)
+    try {
+      const result = await repackRequest(session.token, body)
+      const latest = await syncLiveAws()
+      const children = result.bundleIds.map(id => latest.data.options.find(b => b.bundleId === id))
+      if (children.some(b => !b || b.state !== 'AVAILABLE' || b.missionState)) {
+        return { message: 'Repack recorded. Review the latest labels in Supplies before reserving.' }
+      }
+      return { children, message: 'Original QR retired. Print both labels and attach them before creating the draft.' }
+    } catch (error) {
+      if (error.status === 401) return session.onExpired(401)
+      await syncLiveAws()
+      return { message: error.message + ' Check Supplies before changing physical bags.' }
+    } finally { setAwsBusy(false) }
+  }
+
   async function handleCreateAwsMission({ request, selectedTaskIds }) {
     if (!session?.token || awsBusy) return null
     setAwsBusy(true)
@@ -305,7 +364,10 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
   function handleField(body) {
     return mutateAwsMission(
       () => fieldRequest(session.token, { ...body, clientRequestId: crypto.randomUUID() }),
-      body.action === 'verify' ? 'Coordinator verification saved.'
+      body.action === 'verify' ? 'Approved for planning. Review the blanket request next.'
+        : body.action === 'create' ? 'Blanket request created from the approved count.'
+        : body.action === 'approveSite' ? 'Site approved. Review the original observation below.'
+        : ['reject', 'rejectSite'].includes(body.action) ? 'Rejection recorded. No demand changed.'
         : body.action === 'keep' ? 'Decision recorded. Demand and custody unchanged.'
           : 'Revision saved. Review remaining demand and reserve replacement bags separately.',
     )
@@ -357,7 +419,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
               <span>Razaai<span className="accent">Relay</span></span>
             </div>
             <nav className="primary-tabs" aria-label="Coordinator sections">
-              {['Sites', 'Supplies', 'Missions'].map(name => (
+              {(isAwsMode ? ['Sites', 'Field reports', 'Supplies', 'Missions'] : ['Sites', 'Supplies', 'Missions']).map(name => (
                 <button
                   key={name}
                   type="button"
@@ -365,6 +427,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
                   className={tab === name ? 'tab-btn active' : 'tab-btn'}
                   onClick={() => {
                     setTab(name)
+                    if (name === 'Field reports') handleRefreshAws()
                     if (name === 'Sites') setSelectedSiteId(null)
                   }}
                 >
@@ -441,7 +504,11 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
       </div>
 
       <main className="wrap phase1-main">
+        {isAwsMode && pollError && <p role="alert" className="notice warning">Automatic coverage refresh failed. Check current records before assigning stock.</p>}
         {isAwsMode && scannedId && (() => {
+          if (Object.hasOwn(liveAwsData?.retired ?? {}, scannedId)) return <p className="notice warning">
+            Retired QR · Bag {bagCode(scannedId)} was repacked. Check replacement labels in Supplies.
+          </p>
           const matchedOption = (liveAwsData?.options ?? []).find(o => o.bundleId === scannedId)
           const matchedMission = (liveAwsData?.missions ?? []).find(m => m.state !== 'CANCELLED' && (m.tasks ?? []).some(t => t.bundleId === scannedId))
           const matchedTask = matchedMission?.tasks?.find(t => t.bundleId === scannedId)
@@ -483,10 +550,23 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
         })()}
         {isAwsMode && tab === 'Sites' && field.status === 'error' && <p role="alert" className="notice warning">Could not confirm field records or custody. Refresh records before revising a plan.</p>}
         {isAwsMode && tab === 'Sites' && awsMessage && <p className={'notice' + (awsMessageWarn ? ' warning' : '')} role="status">{awsMessage}</p>}
+        {isAwsMode && tab === 'Field reports' && <>
+          {awsMessage && <p className="notice" role="status">{awsMessage}</p>}
+          <ReportInbox field={field} observations={siteState.observations} sites={liveAwsData?.places?.sites}
+            requests={awsRequestsState.status === 'ready' ? awsRequestsState.items : null}
+            busy={awsBusy} refresh={() => handleRefreshAws()} save={handleField}
+            open={(id, section) => {
+              setSelectedSiteId(id)
+              setTab('Sites')
+              window.scrollTo(0, 0)
+              requestAnimationFrame(() => document.getElementById(section)?.scrollIntoView({ block: 'center' }))
+            }} />
+        </>}
         {tab === 'Sites' && !selectedSiteId && (
           <>
-          {isAwsMode && <Intake session={session} data={liveAwsData} refresh={syncLiveAws} openSite={setSelectedSiteId} />}
           <SitesView
+            fixture={session?.fixture}
+            setup={isAwsMode && <Intake session={session} data={liveAwsData} refresh={syncLiveAws} openSite={setSelectedSiteId} />}
             mode={isAwsMode ? 'aws' : 'demo'}
             demoState={siteState}
             onChangeDemoState={setDemoState}
@@ -510,6 +590,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
         {tab === 'Sites' && selectedSiteId && (
           <SiteDetailView
             key={selectedSiteId}
+            fixture={session?.fixture}
             token={session?.token}
             onExpired={session?.onExpired}
             fieldStatus={field.status}
@@ -536,6 +617,7 @@ export function CoordinatorShell({ session, onExitPreview, onResetDemo, demoStat
             awsBusy={awsBusy}
             onRefreshAwsSite={siteId => handleRefreshAws(siteId)}
             onCreateAwsRequest={handleCreateAwsRequest}
+            onRepack={handleRepack}
             onCreateAwsMission={handleCreateAwsMission}
             onApproveAwsMission={handleApproveAwsMission}
             onCancelAwsMission={handleCancelAwsMission}
@@ -727,8 +809,8 @@ export default function App() {
         <section className="hero">
           <div className="hero-inner">
             <div className="hero-copy">
-              <strong><Icon name="snow" size={14} /> Delhi &amp; Mumbai Winter Relief · Demo Pilot</strong>
-              <h1>Coordinate winter blanket relief from collection point to site.</h1>
+              <strong><Icon name="snow" size={14} /> Delhi &amp; Mumbai · Blanket logistics simulation</strong>
+              <h1>Coordinate blanket deliveries from collection point to site.</h1>
               <p>
                 Ranked site overview, requests &amp; mission custody, Open-Meteo overnight forecasts, and blanket tracking.
               </p>

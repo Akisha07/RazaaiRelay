@@ -75,17 +75,17 @@ function ArrivalCard({ task }) {
   }, [arrival?.receipt])
   const supported = arrival?.method === 'LOCATION_SUPPORTED'
   return <div className="arrival-card">
-    <strong>Arrival check recorded</strong>
+    <strong>{supported ? 'Temporary arrival receipt' : 'Arrival recorded'}</strong>
     <p>{task.destination} · {formatIstTimestamp(new Date(arrivedAt))}</p>
     {supported ? <>
       <b>Location-supported · accepted</b>
       <p>{arrival.distance} m away · accuracy ±{arrival.accuracy} m · radius {arrival.radius} m</p>
       {arrival.receipt && arrival.expiresAt > now ?
         <><QRCodeSVG value={'razaai-arrival:' + arrival.receipt} size={136} marginSize={4} />
-          <small>Read-only receipt · expires in {Math.ceil((arrival.expiresAt - now) / 1000)} s. Scanning grants no permissions.</small></> :
+          <small>This QR records a location-supported arrival. The five-minute receipt expires in {Math.ceil((arrival.expiresAt - now) / 1000)} s. Only the QR expires. There is no handoff countdown.</small></> :
         <small>Receipt expired. The recorded arrival remains in history.</small>}
     </> : <b>{arrival ? 'Manually reported' : 'Earlier volunteer report'} · No location check</b>}
-    <small>This records a volunteer report. It cannot prove physical presence or beneficiary receipt.</small>
+    <small>Arrival does not independently confirm delivery. Report the handoff separately after you give the bags to the destination team.</small>
   </div>
 }
 

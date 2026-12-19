@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Icon } from './Art'
 import { CITIES, getCity } from './geography'
-import { deriveAwsFourStateLedger, inventoryScope } from './operations'
+import { deriveAwsFourStateLedger, inventoryScope, orderByCoverage } from './operations'
 import {
   DEFAULT_FRESHNESS_THRESHOLDS,
   cityFreeStockTotal,
@@ -22,7 +22,7 @@ function exposureBadgeClass(exposure) {
 }
 
 export function SitesView({
-  mode = 'demo',
+  mode = 'demo', setup, fixture,
   demoState,
   onChangeDemoState,
   forecasts,
@@ -50,8 +50,12 @@ export function SitesView({
   const openCount = liveAwsRequests.filter(r => r.cityId === city.id).length
   const awsRequestsBySite = new Map(liveAwsRequests.map(req => [req.siteId, req]))
 
-  const rows = baseRows.map(row => {
-    if (!isAwsMode) return row
+  const mapped = baseRows.map(row => {
+    if (!isAwsMode) {
+      const assigned = demoState.missions.filter(m => m.siteId === row.site.id && m.status !== 'Cancelled')
+        .reduce((sum, m) => sum + m.blankets, 0)
+      return { ...row, couldCover: assigned, unmet: Math.max(0, row.needCount - assigned) }
+    }
     const awsReq = awsRequestsBySite.get(row.site.id) ?? null
     const needCount = awsReq ? awsReq.requestedQuantity : 0
     const activeCovered = awsReq ? awsReq.activeCoverageQuantity + awsReq.deliveredQuantity : 0
@@ -66,6 +70,9 @@ export function SitesView({
       unmet: uncovered,
     }
   })
+
+  const rows = isAwsMode && awsRequestsStatus === 'ready' ? orderByCoverage(mapped) : mapped
+  const gaps = rows.filter(row => row.unmet > 0)
 
   function handleThresholdChange(field, value) {
     const num = Number(value)
@@ -97,17 +104,17 @@ export function SitesView({
       <div className="card panel sites-header-card">
         <div className="row section-title">
           <div>
-            <h2>Where blankets are needed most</h2>
+            <h2>Relief sites</h2>
             <small>
               {isAwsMode
-                ? 'Review reports and planned coverage. Open a site to record a count or assign bags.'
+                ? 'Sites needing supplies come first. Open a site to review its count or plan a delivery.'
                 : 'Select Delhi or Mumbai to review ranked need across fictional sites and open any site workspace.'}
             </small>
           </div>
           <div className="city-switch" role="group" aria-label="Select city">
             {CITIES.map(entry => {
               const openCount = isAwsMode
-                ? liveAwsRequests.filter(req => req.cityId === entry.id).length
+                ? liveAwsRequests.filter(req => req.cityId === entry.id && req.uncoveredQuantity > 0).length
                 : demoState.requests.filter(req => req.status !== 'Closed' && req.siteId.startsWith(entry.id)).length
               return (
                 <button
@@ -120,24 +127,16 @@ export function SitesView({
                     setCoverageModalSiteId(null)
                   }}
                 >
-                  {entry.name} {(!isAwsMode || awsRequestsStatus === 'ready') && '(' + openCount + ' open)'}
+                  {entry.name} {(!isAwsMode || awsRequestsStatus === 'ready') && '(' + openCount + (isAwsMode ? (openCount === 1 ? ' needs stock)' : ' need stock)') : ' open)')}
                 </button>
               )
             })}
           </div>
         </div>
 
-        <div>
-          <div className="row wrap-actions">
-            <button type="button" className="secondary compact-btn" onClick={onRefreshWeather} disabled={weatherStatus === 'loading'}>
-              <Icon name="refresh" size={13} /> Refresh forecasts
-            </button>
-            <button type="button" className="secondary compact-btn" onClick={() => setShowWhyOrder(v => !v)}>
-              {showWhyOrder ? 'Hide ranking rules' : 'How priority and report age work'}
-            </button>
-          </div>
-        </div>
-
+        {city.id === 'mumbai' && <p className="simulation-note">{isAwsMode && !fixture
+          ? 'Mumbai physical logistics simulation · Real coordinates and AWS transactions. Relief needs are fictional.'
+          : 'Mumbai logistics simulation · Fictional relief needs.'} Forecasts provide context only.</p>}
         {isAwsMode && (
           <div className="live-aws-strip">
             <div className="row wrap-actions">
@@ -146,7 +145,8 @@ export function SitesView({
                 {awsRequestsStatus === 'loading' && 'Loading live requests…'}
                 {awsRequestsStatus === 'ready' && (
                   <>
-                    {openCount || 'No'} open {openCount === 1 ? 'request' : 'requests'} · {awsLedger ? <><b>{awsLedger.free}</b> free · <b>{awsLedger.reserved}</b> reserved</> : 'Stock unavailable'}
+                    <b>{gaps.reduce((n,r) => n + r.unmet, 0)}</b> to assign across {gaps.length} {gaps.length === 1 ? 'site' : 'sites'} · {openCount - gaps.length} fully covered
+                    {awsLedger && <> · <b>{awsLedger.free}</b> free across all hubs in this city</>}
                   </>
                 )}
                 {awsRequestsStatus === 'error' && 'Could not load live requests right now.'}
@@ -160,6 +160,15 @@ export function SitesView({
           </div>
         )}
 
+        <div className="sites-tools">
+          {setup && <details className="setup-panel"><summary>Setup · Locations and stock</summary>{setup}</details>}
+          <details><summary>Ranking and forecasts</summary>
+            <div className="row wrap-actions">
+              <button type="button" className="secondary compact-btn" onClick={onRefreshWeather} disabled={weatherStatus === 'loading'}>Refresh forecasts</button>
+              <button type="button" className="secondary compact-btn" onClick={() => setShowWhyOrder(v => !v)}>
+                {showWhyOrder ? 'Hide ranking rules' : 'How ranking works'}
+              </button>
+            </div>
         {showWhyOrder && (
           <section className="why-order-panel" aria-label="Why this order explanation">
             <div className="row section-title">
@@ -174,6 +183,7 @@ export function SitesView({
               )}
             </div>
             <ol className="tier-list">
+              {isAwsMode && <li>Uncovered requests first, then sites without requests, then fully covered requests. Within each group we use the following indicators.</li>}
               <li><b>Verified &amp; fresh:</b> Verified reports after the latest handoff and under {demoState.thresholds.freshHours} h come first.</li>
               <li><b>Exposure:</b> Outdoors ranks ahead of Partially sheltered, then Indoors.</li>
               <li><b>People lacking blankets:</b> Higher unmet count ranks ahead.</li>
@@ -213,6 +223,8 @@ export function SitesView({
             </div>}
           </section>
         )}
+          </details>
+        </div>
       </div>
 
       {isAwsMode && fieldStatus !== 'ready' ?
@@ -221,7 +233,7 @@ export function SitesView({
         {rows.map((row, index) => {
           const { site, verifiedFresh, latestObs, freshness, request, awsRequest, needCount, couldCover, unmet } = row
           const coverPct = needCount > 0 ? Math.min(100, (couldCover / needCount) * 100) : 0
-          const hasAwsMismatch = isAwsMode && awsRequest && latestObs && !latestObs.beforeHandoff && latestObs.peopleLacking !== awsRequest.outstandingQuantity
+          const hasAwsMismatch = isAwsMode && awsRequest && latestObs && latestObs.verification !== 'Rejected' && !latestObs.beforeHandoff && latestObs.peopleLacking !== awsRequest.outstandingQuantity
           const hasDemoMismatch = !isAwsMode && latestObs && request && request.status !== 'Closed' && latestObs.peopleLacking !== request.needed
 
           return (
@@ -254,30 +266,30 @@ export function SitesView({
                 <div className="site-rank-body">
                   <div className="row site-title-line">
                     <div>
-                      <h3>{site.displayName}</h3>
-                      <small className="priority-reason">{latestObs?.beforeHandoff ? 'Recount needed after handoff' : !latestObs ? 'No field report yet. Request a count.' :
-                        (verifiedFresh ? 'Fresh verified count' : 'Needs confirmation') + ' · ' + latestObs.exposure.toLowerCase() + ' · ' + latestObs.peopleLacking + ' people'}</small>
+                      <h3>{isAwsMode ? site.area : site.displayName}</h3>
+                      <small className="priority-reason">{latestObs?.beforeHandoff ? 'Recount needed after handoff' : latestObs?.verification === 'Rejected' ? 'Report rejected · Request a new count' : !latestObs ? 'No field report yet. Request a count.' :
+                        (verifiedFresh ? 'Fresh verified count' : 'Needs confirmation') + ' · ' + latestObs.exposure.toLowerCase()}</small>
                     </div>
                     <div className="row wrap-actions">
                       {isAwsMode && (
-                        <span className={awsRequest ? 'pill' : 'pill neutral-pill'}>
-                          {awsRequestsStatus !== 'ready' ? (awsRequestsStatus === 'error' ? 'Request unavailable' : 'Request pending') : awsRequest ? 'Request open' : 'No request yet'}
+                        <span className={unmet > 0 ? 'pill warning' : awsRequest ? 'pill' : 'pill neutral-pill'}>
+                          {awsRequestsStatus !== 'ready' ? (awsRequestsStatus === 'error' ? 'Request unavailable' : 'Request pending') : awsRequest ? unmet > 0 ? unmet + (unmet === 1 ? ' blanket needed' : ' blankets needed') : 'Fully covered' : 'No request yet'}
                         </span>
                       )}
-                      <span className="pill neutral-pill">{isAwsMode ? 'DEMO · Fictional site' : 'Demo observation'}</span>
+                      {!isAwsMode && <span className="pill neutral-pill">Demo observation</span>}
                     </div>
                   </div>
 
                   <div className="site-status-chips">
-                    <span className={latestObs?.verification === 'Verified' ? 'pill' : 'pill warning'}>
+                    {!isAwsMode && <span className={latestObs?.verification === 'Verified' ? 'pill' : 'pill warning'}>
                       {latestObs?.verification ?? 'Unverified'}
-                    </span>
+                    </span>}
                     <span className={freshnessPillClass(freshness?.bucket)}>
                       {freshness ? `${freshness.bucket} · ${freshness.label}` : 'Open site to add a report'}
                     </span>
-                    <span className={exposureBadgeClass(latestObs?.exposure)}>
+                    {!isAwsMode && <span className={exposureBadgeClass(latestObs?.exposure)}>
                       {latestObs?.exposure ?? 'Exposure unknown'}
-                    </span>
+                    </span>}
 
                     {hasAwsMismatch && (
                       <span className="pill warning">
@@ -294,7 +306,7 @@ export function SitesView({
                   <div className="site-coverage-row">
                     <div className="site-people-count">
                       <b>{latestObs?.peopleLacking ?? 'No count'}</b>
-                      <span>{latestObs?.beforeHandoff ? 'reported before handoff · recount needed' : latestObs ? 'need blankets' : 'Add a field report'}</span>
+                      <span>{latestObs?.beforeHandoff ? 'reported before handoff · recount needed' : latestObs ? 'reported needing blankets' : 'Add a field report'}</span>
                     </div>
 
                     <button
@@ -309,14 +321,14 @@ export function SitesView({
                         {isAwsMode ? (
                           awsRequest ? (
                             <span className="coverage-figures">{Object.entries({
-                              Needed: awsRequest.requestedQuantity, Planned: awsRequest.activeCoverageQuantity,
-                              'Handed off': awsRequest.deliveredQuantity, 'Still uncovered': awsRequest.uncoveredQuantity,
+                              Requested: awsRequest.requestedQuantity, Committed: awsRequest.activeCoverageQuantity,
+                              'Reported handoffs': awsRequest.deliveredQuantity, 'Unallocated': awsRequest.uncoveredQuantity,
                             }).map(([name, value]) => <span key={name}>{name}<b>{value}</b></span>)}</span>
                           ) : (
                             <span>{awsRequestsStatus === 'ready' ? 'No request yet · Open site to record demand' : awsRequestsStatus === 'error' ? 'Refresh to check demand' : 'Waiting for request data'}</span>
                           )
                         ) : (
-                          <span>Need <b>{needCount}</b> · could cover <b>{couldCover}</b> · <b className={unmet > 0 ? 'shortage-badge' : 'covered-badge'}>{unmet} unmet</b></span>
+                          <span>Need <b>{needCount}</b> · assigned <b>{couldCover}</b> · <b className={unmet > 0 ? 'shortage-badge' : 'covered-badge'}>{unmet} unmet</b></span>
                         )}
                         <span className="click-hint">How coverage works</span>
                       </div>
@@ -329,7 +341,7 @@ export function SitesView({
                       {isAwsMode ? (
                         awsRequest ? (
                           <p>
-                            {awsRequest.requestedQuantity} requested, {awsRequest.activeCoverageQuantity} planned and {awsRequest.deliveredQuantity} delivered. The remaining {awsRequest.uncoveredQuantity} still need a plan. Only reserved or handed-off bags count toward coverage.
+                            {awsRequest.requestedQuantity} requested, {awsRequest.activeCoverageQuantity} committed and {awsRequest.deliveredQuantity} reported handed off. The remaining {awsRequest.uncoveredQuantity} still need a plan. Only reserved or handed-off bags count toward coverage.
                           </p>
                         ) : (
                           <p>
@@ -339,7 +351,7 @@ export function SitesView({
                       ) : (
                         <p>
                           Site need is <b>{needCount}</b> blankets ({request ? `active demo request (${request.status})` : 'latest observation count'}).{' '}
-                          {site.city} collection points currently hold <b>{freeInDemoCity}</b> free blankets, leaving <b>{unmet}</b> unmet.
+                          {site.city} collection points currently hold <b>{freeInDemoCity}</b> shared free blankets. <b>{couldCover}</b> are assigned to this site, leaving <b>{unmet}</b> uncovered.
                         </p>
                       )}
                     </div>
@@ -348,7 +360,7 @@ export function SitesView({
 
                 <div className="site-rank-cta">
                   <button type="button" onClick={() => onOpenSite(site.id)}>
-                    {latestObs ? 'Open site detail' : 'Open site and report'} <Icon name="arrowRight" size={15} />
+                    {hasAwsMismatch ? 'Review change' : isAwsMode && unmet ? 'Plan delivery' : latestObs || awsRequest ? 'Open site' : 'Record need'} <Icon name="arrowRight" size={15} />
                   </button>
                 </div>
               </div>

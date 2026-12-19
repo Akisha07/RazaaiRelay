@@ -1,3 +1,4 @@
+import { DateGroups } from './DateGroups'
 import { CITY_WEATHER_LOCATIONS, RELIEF_SITES, getReliefSite, directionsUrl, straightLineKm } from './geography'
 import { getFreshness } from './reliefDomain'
 import { overnightMinimumForPlace } from './forecast'
@@ -295,7 +296,9 @@ export function Pickups({ session }) {
             )
           })() : (
             <div className="row">
-              <p className="notice warning">This physical package QR is unavailable or has no active record in this workspace.</p>
+              <p className="notice warning">{data.retiredBundleIds?.includes(scannedId)
+                ? 'Retired QR. This bag was repacked. Ask the hub for the replacement label before collecting.'
+                : 'This physical package QR is unavailable or has no active record in this workspace.'}</p>
               <button type="button" className="secondary" onClick={() => { window.history.replaceState(null, '', window.location.pathname + window.location.search); setScannedId('') }}>
                 Dismiss
               </button>
@@ -345,14 +348,14 @@ export function Pickups({ session }) {
       {tab === 'History' && <section className="card panel">
         <h2>History</h2>
         {!history.length && <p>No handoffs reported yet.</p>}
-        {history.map(t => <article key={t.taskId} id={'bag=' + t.labelCode} className="pickup-card">
+        <DateGroups items={history.map(t => ({ ...t, at: t.deliveredAt }))}>{rows => rows.map(t => <article key={t.taskId} id={'bag=' + t.labelCode} className="pickup-card">
           <b>Bag {bagCode(t.bundleId)} · {t.blankets} blankets · {t.destination}</b>
           <Tracker task={t} />
           <small>Collected · {formatIstTimestamp(new Date(t.pickedUpAt))}</small>
           {t.arrivedAt && <small>{arrivalLabel(t)} · {formatIstTimestamp(new Date(t.arrivedAt))}</small>}
           <strong>Volunteer-reported handoff</strong>
           <small>{formatIstTimestamp(new Date(t.deliveredAt))} · No independent receipt verification</small>
-        </article>)}
+        </article>)}</DateGroups>
       </section>}
     </div>
   )

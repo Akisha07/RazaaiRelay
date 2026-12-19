@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { saveIntake } from './pickupClient'
 import { bagCode } from './drift'
 
-function Pin({ city, coords, select, color }) {
+export function Pin({ city, coords, select, color }) {
   const node = useRef(null)
   const [map, setMap] = useState(null)
   const [error, setError] = useState(false)
@@ -109,7 +109,7 @@ export function Intake({ session, data, refresh, openSite }) {
             {hubs.map(h => <option key={h.id} value={h.id}>{h.name} · {h.total} on record</option>)}
           </select></label>
           <label>Blankets per physical bag<input required value={bags} onChange={e => setBags(e.target.value)} placeholder="9, 3" /></label>
-          <small>Separate up to ten bags with commas. Each gets its own permanent QR. Bag sizes cannot be split after saving.</small>
+          <small>Separate up to ten bags with commas. Each gets its own permanent QR. Only unassigned bags can be repacked.</small>
           {valid && <strong>{sizes.length} bags · {sizes.reduce((a,b) => a+b,0)} blankets</strong>}
         </> : <>
           <label>Name<input name="name" required maxLength={60} /></label>

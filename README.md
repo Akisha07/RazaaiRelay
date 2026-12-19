@@ -87,7 +87,8 @@ node --test tests/physicalQr.test.js
 
 - **Locally tested** — allocation and revision, competing claims, replay protection, rollback, custody, configured Mumbai locations, map URLs, QR restoration with mocked OAuth, retired mission codes and handoff accounting.
 - **Production checks on December 18, 2026** — public site reachable, Amplify job 4 successful, 15 JWT-protected API routes and existing Mumbai stock inspected read-only.
-- **Pending real-device validation** — new custom Mumbai provisioning, camera-to-Cognito return on mobile, two-account live conflict and the physical transfer. See the [runbook](DEMO_RUNBOOK.md) for exact safety gates. Local changes are not automatically published.
+- **User-reported physical test · December 19, 2026** — The operator completed the Mumbai run on `9a41ef5` (Amplify Job 7, 17 protected routes). They created a hub and relief site, received simulated stock, assigned a mission, scanned the physical QR at collection, recorded GPS-supported arrival, viewed the temporary receipt and reported handoff. This used real coordinates and AWS transactions for a fictional scenario.
+- The local tests above use simulated identities and data. Separate device checks such as a live two-volunteer claim race and camera-to-Cognito return are outside the reported result. See the [runbook](DEMO_RUNBOOK.md).
 
 ## Pilot limits
 

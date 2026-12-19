@@ -166,7 +166,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
     return items
   }
 
-  function scopedServices(catalog) {
+  function scopedServices(catalog, retired) {
     const tasks = reliefTable ? [...legacyTasks, ...catalog.tasks] : legacyTasks
     const points = reliefTable ? [...legacyPoints, ...catalog.points] : legacyPoints
     const siteCitiesMap = catalog.siteCities
@@ -291,6 +291,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         pointId: row.task.pointId,
         blankets: row.task.blankets,
         state: row.state,
+        ...(row.item.parentBundleId && { parentBundleId: row.item.parentBundleId.S }),
         missionState: row.item.missionState?.S ?? null,
         ...(row.item.previousDestination?.S && {
           previousDestination: row.item.previousDestination.S,
@@ -359,7 +360,9 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
     }
 
     const field = fieldStore(db, reliefTable, requests, cancellation, missionConflict, () => siteCitiesMap)
-    return { tasks, points, siteCitiesMap, sites, requests, field, readBundle, missionTaskList, missionLink, missionView, loadMission, inventoryView, optionsView, cancellation }
+    // Keep original task definitions for historical cancelled mission links.
+    const active = tasks.filter(task => !Object.hasOwn(retired, task.bundleId))
+    return { tasks: active, points, siteCitiesMap, sites, requests, field, readBundle, missionTaskList, missionLink, missionView, loadMission, inventoryView, optionsView, cancellation }
   }
 
   return async event => {
@@ -387,7 +390,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
     const {
       tasks, points, siteCitiesMap, sites, requests, field,
       readBundle, missionTaskList, missionLink, missionView, loadMission, inventoryView, optionsView, cancellation,
-    } = scopedServices(catalog)
+    } = scopedServices(catalog, current?.retired ?? {})
 
     // Coordinator role comes from the signed cognito:groups claim. Frontend
     // changes cannot forge it, and a volunteer token never carries it.
@@ -427,13 +430,13 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
 
     const requestRoute = event.routeKey === 'GET /requests' || event.routeKey === 'POST /requests'
     try {
-      if (['POST /places', 'POST /stock'].includes(event.routeKey)) {
+      if (['POST /places', 'POST /stock', 'POST /repack'].includes(event.routeKey)) {
         const denied = requireCoordinator(reliefTable)
         if (denied) return denied
         const { value, error } = jsonBody(event)
         if (error) return reply(400, { message: error })
         const result = await intake({ db, reliefTable, table, current, catalog, subject, body: value,
-          stock: event.routeKey === 'POST /stock' })
+          stock: event.routeKey !== 'POST /places', repack: event.routeKey === 'POST /repack' })
         return reply(result.status ?? 200, result)
       }
       if (event.routeKey === 'GET /field' || event.routeKey === 'POST /field') {
@@ -447,7 +450,8 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         }
         const { value, error } = jsonBody(event)
         if (error) return reply(400, { message: error })
-        const result = await field.save(value, subject, coordinator)
+        const result = await field.save(value, subject, coordinator, (body, siteWrites) =>
+          intake({ db, reliefTable, table, current, catalog, subject, body, siteWrites }))
         return reply(result.status, result)
       }
       if (requestRoute) {
@@ -521,7 +525,8 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           available: pickups.filter(p => p.pointId === point.id && p.state === 'AVAILABLE' &&
             p.missionState === 'APPROVED').reduce((sum, p) => sum + p.blankets, 0),
         }))
-        return reply(200, { collectionPoints, pickups, ...placesPayload })
+        return reply(200, { collectionPoints, pickups, ...placesPayload,
+          ...(current?.retired && { retiredBundleIds: Object.keys(current.retired) }) })
       }
 
       if (event.routeKey === 'POST /pickups/{taskId}/claim') {
@@ -752,7 +757,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         const missions = missionItems.map(item => missionView(item, rows))
           .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '') ||
             a.missionId.localeCompare(b.missionId))
-        return reply(200, { inventory: inventoryView(rows), options: optionsView(rows), missions, ...placesPayload })
+        return reply(200, { inventory: inventoryView(rows), options: optionsView(rows), missions, ...(current?.retired && { retired: current.retired }), ...placesPayload })
       }
 
       if (event.routeKey === 'POST /missions') {

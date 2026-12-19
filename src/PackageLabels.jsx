@@ -35,9 +35,9 @@ export function MissionLabel({ task, point, mission }) {
     </div>
     {message && <small role="status">{message}</small>}
     {print && createPortal(<article className="bag-label single-print">
-      <div><strong>FICTIONAL DEMO · {mission.state}</strong>
+      <div><strong>FICTIONAL DEMO · {mission?.state ?? 'FREE AT HUB'}</strong>
         <h2>Bag {bagCode(task.bundleId)} · {task.blankets} blankets</h2>
-        <p>From {point}</p><p>{mission.state === 'DRAFT' ? 'Proposed' : 'Assigned'} destination · {mission.destination}</p>
+        <p>From {point}</p>{mission ? <p>{mission.state === 'DRAFT' ? 'Proposed' : 'Assigned'} destination · {mission.destination}</p> : <p>Unassigned · Check the current mission before collection</p>}
         <b>{task.bundleId}</b></div>{qr}
     </article>, document.body)}
   </div>

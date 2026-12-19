@@ -1,3 +1,4 @@
+import { orderByCoverage } from '../src/operations.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { tasks, seedItem } from '../backend/catalog.mjs'
@@ -457,4 +458,15 @@ test('deriveAwsFourStateLedger reflects real handler missions and zero-stock -> 
     awsPointLedgerCounts(afterCollect.inventory.find(point => point.id === 'cp-maple')),
     { free: 0, reserved: 4, withVolunteers: 6, delivered: 0, knownTotal: 10 },
   )
+})
+
+test('uncovered requests precede covered sites while keeping the evidence order within groups', () => {
+  const rows = [
+    { site: 'covered', unmet: 0, awsRequest: {} },
+    { site: 'first', unmet: 1, awsRequest: {} },
+    { site: 'no request', unmet: 0 },
+    { site: 'second', unmet: 9, awsRequest: {} },
+  ]
+  assert.deepEqual(orderByCoverage(rows).map(row => row.site), ['first', 'second', 'no request', 'covered'])
+  assert.equal(rows[0].site, 'covered')
 })

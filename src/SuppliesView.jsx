@@ -1,3 +1,4 @@
+import { MissionLabel } from './PackageLabels'
 import { bagCode } from './drift'
 import { useState } from 'react'
 import { Icon } from './Art'
@@ -13,10 +14,10 @@ import { awsPointLedgerCounts, inventoryScope, deriveAwsFourStateLedger } from '
 import { computeStockLedger, demoPointLedgerCounts, receiveStockLot } from './reliefDomain'
 
 const LEDGER_STATES = [
-  { key: 'free', label: 'Free at collection point', tone: 'tone0', desc: 'Unassigned blankets ready to reserve into a mission.' },
-  { key: 'reserved', label: 'Reserved for a mission', tone: 'tone1', desc: 'Assigned to a mission and still at the collection point (including claimed, uncollected bags).' },
-  { key: 'withVolunteers', label: 'With volunteers', tone: 'tone3', desc: 'Collected by a volunteer and awaiting handoff.' },
-  { key: 'delivered', label: 'Delivered', tone: 'tone2', desc: 'Volunteer-reported handoffs.' },
+  { key: 'free', label: 'Shared free stock', tone: 'tone0', desc: 'Unassigned blankets ready to reserve into a mission.' },
+  { key: 'reserved', label: 'Reserved at hubs', tone: 'tone1', desc: 'Assigned to a mission and still at the collection point (including claimed, uncollected bags).' },
+  { key: 'withVolunteers', label: 'Collected by volunteers', tone: 'tone3', desc: 'Collected by a volunteer and awaiting handoff.' },
+  { key: 'delivered', label: 'Reported handoffs', tone: 'tone2', desc: 'Volunteer-reported handoffs.' },
 ]
 
 export function SuppliesView({
@@ -57,7 +58,7 @@ export function SuppliesView({
                 <h2 id="supplies-ledger-heading">Blankets by location and status</h2>
 
               </div>
-              <small>Delivered counts volunteer-reported handoffs only.</small>
+              <small>Free bags are shared across sites. Claimed bags stay reserved until collection. Team totals include historical pickups.</small>
             </div>
             <div className="row wrap-actions">
               <button type="button" className="secondary compact-btn" onClick={() => setActiveDrillKey('total')}>
@@ -72,7 +73,7 @@ export function SuppliesView({
           </div>
 
           <div className="scope-tabs" role="group" aria-label="Inventory view">
-            {Object.entries({ all: 'Team-wide overview', delhi: 'Delhi', mumbai: 'Mumbai', historical: 'Historical / unassigned' }).map(([id, label]) =>
+            {Object.entries({ all: 'Team-wide overview', delhi: 'Delhi', mumbai: 'Mumbai', historical: 'Historical · city unknown' }).map(([id, label]) =>
               <button key={id} type="button" aria-pressed={cityFilter === id} className={cityFilter === id ? '' : 'secondary'}
                 onClick={() => { setCityFilter(id); setActiveDrillKey('free') }}>{label}</button>)}
           </div>
@@ -119,6 +120,10 @@ export function SuppliesView({
                     {awsLedger.details.free.map((item) => (
                       <li key={item.taskId}>
                         <b>{item.blankets} blankets</b> at <b>{awsPointName(item.pointId)}</b> (bag {bagCode(item.bundleId)}, unassigned)
+                        {item.parentBundleId && <details>
+                          <summary>Replacement label · repacked from {bagCode(item.parentBundleId)}</summary>
+                          <MissionLabel task={item} point={awsPointName(item.pointId)} />
+                        </details>}
                       </li>
                     ))}
                   </ul>
@@ -191,7 +196,7 @@ export function SuppliesView({
                     <th>Free</th>
                     <th>Reserved</th>
                     <th>With volunteers</th>
-                    <th>Delivered</th>
+                    <th>Reported handoffs</th>
                     <th>Tracked</th>
                   </tr>
                 </thead>
@@ -207,7 +212,7 @@ export function SuppliesView({
                         <td data-label="Free"><button type="button" className="table-num-btn" onClick={() => setActiveDrillKey('free')}>{counts.free}</button></td>
                         <td data-label="Reserved"><button type="button" className="table-num-btn" onClick={() => setActiveDrillKey('reserved')}>{counts.reserved}</button></td>
                         <td data-label="With volunteers"><button type="button" className="table-num-btn" onClick={() => setActiveDrillKey('withVolunteers')}>{counts.withVolunteers}</button></td>
-                        <td data-label="Delivered"><button type="button" className="table-num-btn" onClick={() => setActiveDrillKey('delivered')}>{counts.delivered ?? 'Unavailable'}</button></td>
+                        <td data-label="Reported handoffs"><button type="button" className="table-num-btn" onClick={() => setActiveDrillKey('delivered')}>{counts.delivered ?? 'Unavailable'}</button></td>
                         <td data-label="Total"><button type="button" className="table-num-btn" onClick={() => setActiveDrillKey('total')}><b>{point.total ?? counts.knownTotal}</b></button></td>
                       </tr>
                     )

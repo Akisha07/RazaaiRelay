@@ -54,7 +54,7 @@ export function flagEarlierCounts(observations, events) {
 }
 
 export function drift(request, report) {
-  if (!request || !report || report.beforeHandoff) return null
+  if (!request || !report || report.verification === 'Rejected' || report.beforeHandoff) return null
   const difference = request.outstandingQuantity - report.peopleLacking
   const surplus = request.activeCoverageQuantity - report.peopleLacking
   return difference ? { difference, surplus, target: report.peopleLacking + request.deliveredQuantity } : null

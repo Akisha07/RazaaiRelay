@@ -263,3 +263,10 @@ export function missingCustody(task) {
     ['pickedUpAt', 'collection time'], ['labelCode', 'package label'], ['destination', 'destination']]
     .filter(([key]) => !task[key]).map(([, label]) => label)
 }
+
+
+// Preserve the existing evidence ranking within each operational group.
+export function orderByCoverage(rows) {
+  const group = row => row.unmet > 0 ? 0 : !row.awsRequest ? 1 : 2
+  return [...rows].sort((a, b) => group(a) - group(b))
+}

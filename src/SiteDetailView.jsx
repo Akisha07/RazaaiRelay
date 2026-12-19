@@ -1,3 +1,7 @@
+import { DateGroups } from './DateGroups'
+import { ReviewDecision } from './ReportInbox'
+import { Allocation, Coverage } from './Allocation'
+import { siteCoverage } from './coverage'
 import { DriftPanel, ObservationForm } from './FieldPanel'
 import { bagCode } from './drift'
 import { rememberSelection } from './draftRecovery'
@@ -11,7 +15,6 @@ import {
   MAX_REQUEST_QUANTITY,
   eligibleBundles,
   formatEvidenceStatus,
-  planSupplyCombinations,
   selectedCoverage,
   validateLinkedMissionSelection,
   validateRequestDraft,
@@ -53,7 +56,7 @@ function buildEmptyObsForm(latestObs) {
 
 export function SiteDetailView({
   mode = 'demo',
-  token, onExpired, fieldStatus, onField, openSite,
+  fixture, token, onExpired, fieldStatus, onField, openSite,
   siteId,
   demoState,
   onChangeDemoState,
@@ -72,6 +75,7 @@ export function SiteDetailView({
   onRefreshAwsSite,
   onCreateAwsRequest,
   onCreateAwsMission,
+  onRepack,
   onApproveAwsMission,
   onCancelAwsMission,
 }) {
@@ -98,6 +102,7 @@ export function SiteDetailView({
   const [awsReqFeedback, setAwsReqFeedback] = useState(null)
 
   // Mission planning state (POST /missions)
+  const [amount, setAmount] = useState('')
   const [selectedTaskIds, setSelectedTaskIds] = useState([])
   useEffect(() => {
     if (token) rememberSelection(token, siteId, selectedTaskIds)
@@ -154,11 +159,11 @@ export function SiteDetailView({
 
   const awsDraftCheck = validateRequestDraft(site.id, awsQtyInput, extraSites)
   const activeClientReqId = awsOpId.quantity === awsQtyInput.trim() ? awsOpId.clientRequestId : null
-  const awsPlanCombos = awsRequest && awsRequest.uncoveredQuantity > 0
-    ? planSupplyCombinations(freeAwsBundles, awsRequest.uncoveredQuantity)
-    : { exact: [], partial: [] }
+  const target = amount === '' ? awsRequest?.uncoveredQuantity : Number(amount)
   const awsSelectionCheck = validateLinkedMissionSelection(awsRequest, freeAwsBundles, selectedTaskIds)
   const awsSelectedCoverage = selectedCoverage(freeAwsBundles, selectedTaskIds)
+  const validTarget = Number.isSafeInteger(target) && target > 0 && target <= awsRequest?.uncoveredQuantity
+  const canReserve = validTarget && awsSelectionCheck.valid && awsSelectedCoverage <= target
 
   const siteEvents = demoState.events.filter(ev => ev.siteId === site.id).sort((a, b) => b.at - a.at)
 
@@ -199,7 +204,6 @@ export function SiteDetailView({
   }
 
   function handleVerifyReport() {
-    if (isAwsMode) return onField({ action: 'verify', siteId, observationId: latestObs.id })
     if (!latestObs) return
     onChangeDemoState(verifyObservationSnapshot(demoState, site.id, latestObs.id, actorName))
     setFeedback('Verified local observation snapshot.')
@@ -302,10 +306,11 @@ export function SiteDetailView({
   }
 
   async function submitAwsMission() {
-    if (!awsSelectionCheck.valid || awsBusy || !onCreateAwsMission) return
+    if (!canReserve || awsBusy || !onCreateAwsMission) return
     const res = await onCreateAwsMission({ request: awsRequest, selectedTaskIds })
     if (res) {
       setSelectedTaskIds([])
+      setAmount('')
       setAwsMissionFeedback({ tone: res.ok ? 'ok' : 'warn', text: res.message })
     }
   }
@@ -334,6 +339,17 @@ export function SiteDetailView({
       <section className="card panel site-hero-header">
         <div>
           <h2>{site.displayName}</h2>
+          {isAwsMode && <div className="row wrap-actions">
+            <button className="secondary compact-btn" onClick={() => document.getElementById('section-request').scrollIntoView({ block: 'center' })}>
+              {awsRequest ? 'Update blanket request' : 'Create blanket request'}
+            </button>
+            {awsRequest && <button className="secondary compact-btn" onClick={() => document.getElementById('delivery-review')?.scrollIntoView({ block: 'center' })}>
+              Review delivery plan
+            </button>}
+          </div>}
+          {site.cityId === 'mumbai' && <small>{isAwsMode && !fixture
+            ? 'Mumbai physical logistics simulation · Real map coordinates and AWS transactions with fictional relief needs.'
+            : 'Mumbai logistics simulation · Fictional relief needs.'} Weather is context only.</small>}
           <a className="source-link" href={mapsUrl(site)} target="_blank" rel="noreferrer">Open site in Google Maps</a>
           <p>{site.area}, {site.city} ({site.state}) · {extraSites.some(s => s.id === site.id) ? 'Selected pin' : 'Approximate legacy pin'} · {site.latitude.toFixed(6)}, {site.longitude.toFixed(6)} {extraSites.find(s => s.id === site.id)?.description}</p>
         </div>
@@ -346,13 +362,13 @@ export function SiteDetailView({
         <div className="row section-title">
           <div>
             <div className="row wrap-actions">
-              <h3 id="section-situation">1. Situation</h3>
+              <h3 id="section-situation">1. Field observations</h3>
               <span className="pill neutral-pill">{isAwsMode ? 'Field reports' : 'Local demo only'}</span>
             </div>
             <small>{isAwsMode ? 'Coordinator review and report age are separate. Reviews may be by the reporter.' : 'Immutable local field snapshots'}</small>
           </div>
           <div className="row wrap-actions">
-            {latestObs && latestObs.verification === 'Unverified' && (
+            {!isAwsMode && latestObs && latestObs.verification === 'Unverified' && (
               <button type="button" className="compact-btn" disabled={awsBusy} onClick={handleVerifyReport}>
                 Verify this report
               </button>
@@ -399,6 +415,10 @@ export function SiteDetailView({
           </div>
         )}
 
+        {isAwsMode && latestObs?.verification === 'Unverified' && fieldStatus === 'ready' &&
+          <details key={latestObs.id}><summary>Review report</summary>
+            <ReviewDecision report={latestObs} busy={awsBusy} save={onField}/></details>}
+        {latestObs?.reason && <p>Decision · {latestObs.reason}</p>}
         {latestObs ? (
           <div className="situation-grid">
             <div className="situation-stat">
@@ -416,8 +436,8 @@ export function SiteDetailView({
               </span>
               <small>
                 {latestObs.verifiedBy
-                  ? `By ${isAwsMode ? 'coordinator' : latestObs.verifiedBy} · ${formatIstTimestamp(new Date(latestObs.verifiedAt))}`
-                  : 'Awaiting coordinator verification'}
+                  ? `By ${latestObs.verifiedBy} · ${formatIstTimestamp(new Date(latestObs.verifiedAt))}`
+                  : latestObs.verification === 'Rejected' ? 'Rejected by ' + latestObs.reviewedBy : 'Awaiting coordinator verification'}
               </small>
             </div>
             <div className="situation-stat">
@@ -425,7 +445,7 @@ export function SiteDetailView({
               <span className={freshness?.bucket === 'Fresh' ? 'pill' : freshness?.bucket === 'Ageing' ? 'pill warning' : 'pill danger'}>
                 {freshness?.bucket} ({freshness?.label})
               </span>
-              <small>Reported by {isAwsMode ? latestObs.reporterRole ?? 'team member' : latestObs.reportedBy} · {formatIstTimestamp(new Date(latestObs.reportedAt))}</small>
+              <small>Reported by {latestObs.reportedBy || 'Reporter unavailable'} · {formatIstTimestamp(new Date(latestObs.reportedAt))}</small>
             </div>
           </div>
         ) : (
@@ -521,8 +541,8 @@ export function SiteDetailView({
                     </span>
                   </div>
                   <small>
-                    Reported by {isAwsMode ? item.reporterRole ?? 'team member' : item.reportedBy} at {formatIstTimestamp(new Date(item.reportedAt))}
-                    {item.verifiedBy && ` · Verified by ${isAwsMode ? 'coordinator' : item.verifiedBy} at ${formatIstTimestamp(new Date(item.verifiedAt))}`}
+                    Reported by {item.reportedBy || 'Reporter unavailable'} at {formatIstTimestamp(new Date(item.reportedAt))}
+                    {item.verifiedBy && ` · Verified by ${item.verifiedBy} at ${formatIstTimestamp(new Date(item.verifiedAt))}`}
                   </small>
                   <small>{item.ageBands.unknown ? 'Age breakdown unknown' : 'Ages 0–5 / 6–17 / 18–59 / 60+ / not recorded · ' + [item.ageBands.band0to5, item.ageBands.band6to17, item.ageBands.band18to59, item.ageBands.band60plus, item.ageBands.notRecorded].join(' / ')}</small>
                   <small>{item.notes}</small>
@@ -576,7 +596,7 @@ export function SiteDetailView({
             </div>
             <p className="weather-decision-rule">
               <b>Planning impact</b> · {latestObs?.exposure === 'Outdoors' && 'People are outdoors. Review shelter options and delivery timing before the overnight low. '}
-              A colder forecast breaks priority ties. Blanket counts come from field reports and coordinator decisions.
+              The forecast can break ranking ties. It does not establish an emergency or change the blanket count.
             </p>
           </>
         ) : (
@@ -589,9 +609,9 @@ export function SiteDetailView({
         <div className="row section-title">
           <div>
             <div className="row wrap-actions">
-              <h3 id="section-request">3. Request</h3>
+              <h3 id="section-request">3. Blanket request</h3>
               <span className={isAwsMode ? 'pill' : 'pill neutral-pill'}>
-                {isAwsMode ? 'Shared requests' : 'Local Demo Request'}
+                {isAwsMode ? awsRequest ? 'Approved request' : 'Record demand without stock' : 'Local Demo Request'}
               </span>
             </div>
             <small>Standing blanket need at {site.area} (can be created even with 0 free blankets)</small>
@@ -658,36 +678,22 @@ export function SiteDetailView({
 
             {awsRequest ? (
               <div className="phase1-stack">
-                <div className="situation-grid">
-                  <div className="situation-stat">
-                    <small>Total need</small>
-                    <b>{awsRequest.requestedQuantity}</b>
-                  </div>
-                  <div className="situation-stat">
-                    <small>Mission coverage / Delivered</small>
-                    <b>{awsRequest.activeCoverageQuantity} covered · {awsRequest.deliveredQuantity} delivered</b>
-                  </div>
-                  <div className="situation-stat">
-                    <small>Remaining unmet need</small>
-                    <b className={awsRequest.uncoveredQuantity > 0 ? 'shortage-badge' : 'covered-badge'}>
-                      {awsRequest.uncoveredQuantity} uncovered
-                    </b>
-                  </div>
-                  <div className="situation-stat">
-                    <small>Free city stock · shared</small>
-                    <b>{totalAwsFree} blankets</b>
-                    <small>Whole bags only · {awsRequest.status}</small>
-                    <small>{formatEvidenceStatus(awsRequest.evidenceStatus)}</small>
-                  </div>
-                </div>
+                <Coverage request={awsRequest} missions={liveAwsData.missions} free={totalAwsFree}
+                  fromReport={siteEvents.some(e => e.action === 'create' && e.requestId === awsRequest.requestId && e.observationId)}
+                  verified={history.find(o => o.verification === 'Verified')} />
                 <small>
-                  Recorded {formatIstTimestamp(new Date(awsRequest.createdAt)) ?? awsRequest.createdAt}. Use Plan-Drift Guard to revise demand.
+                  Recorded {formatIstTimestamp(new Date(awsRequest.createdAt)) ?? awsRequest.createdAt}. Review delivery plan checks whether new evidence calls for a change to existing assignments.
                 </small>
                 {awsRequest.deliverBy && <small>Deliver by {formatIstTimestamp(new Date(awsRequest.deliverBy))}</small>}
               </div>
             ) : awsRequestsStatus === 'ready' ? (
               <form className="inline-subform" onSubmit={submitAwsRequest}>
-                <h4>Request blankets</h4>
+                <h4>Create blanket request</h4>
+                {fieldStatus === 'ready' && latestObs?.verification === 'Verified' && !latestObs.beforeHandoff && latestObs.peopleLacking > 0 &&
+                  <button type="button" disabled={awsBusy} onClick={() => onField({ action: 'create', siteId, observationId: latestObs.id })}>
+                    Create request for {latestObs.peopleLacking} blankets from verified report
+                  </button>}
+                <small>Or enter a coordinator count below.</small>
                 <p>No active request exists at <b>{site.area}</b>. Save the count even if no bags are available.</p>
                 <label>
                   Blankets needed (1–{MAX_REQUEST_QUANTITY})
@@ -710,7 +716,7 @@ export function SiteDetailView({
                   Saved with evidence label <b>{formatEvidenceStatus('COORDINATOR_ENTERED')}</b> and idempotency safeguard.
                 </small>
                 <button type="submit" className="compact-btn" disabled={awsBusy || !awsDraftCheck.valid}>
-                  {awsBusy ? 'Saving…' : 'Create relief request'}
+                  {awsBusy ? 'Saving…' : 'Create blanket request'}
                 </button>
               </form>
             ) : null}
@@ -781,7 +787,7 @@ export function SiteDetailView({
             </div>
             <small>
               {isAwsMode
-                ? 'Available bags in this city, ordered by straight-line distance'
+                ? 'Shared across the city. These bags are not reserved for this site. Nearest hubs appear first.'
                 : `${site.city} collection points holding free stock only (sorted closest by straight line, approx)`}
             </small>
           </div>
@@ -868,6 +874,7 @@ export function SiteDetailView({
           <div>
             <div className="row wrap-actions">
               <h3 id="section-plan">{isAwsMode ? '6' : '5'}. Plan a mission</h3>
+              {isAwsMode && <small>Create a pickup and distribution assignment. A draft reserves bags. Approve it to let volunteers claim remotely.</small>}
               <span className={isAwsMode ? 'pill' : 'pill neutral-pill'}>
                 {isAwsMode ? 'Assign bags' : 'Demo Preview'}
               </span>
@@ -925,6 +932,8 @@ export function SiteDetailView({
 
             {!awsRequest ? (
               <p className="notice">Record the request in section 3 before assigning bags.</p>
+            ) : !siteCoverage(awsRequest, liveAwsData.missions) ? (
+              <p role="alert">Refresh records to reconcile current commitments.</p>
             ) : awsRequest.uncoveredQuantity === 0 ? (
               <p className="notice">This request has 0 uncovered blankets left.</p>
             ) : totalAwsFree === 0 ? (
@@ -934,22 +943,9 @@ export function SiteDetailView({
             ) : (
               <div className="inline-subform">
                 <h4>Reserve bags for this site (uncovered: {awsRequest.uncoveredQuantity} blankets)</h4>
-                {awsPlanCombos.exact.length > 0 && (
-                  <div className="explain-box">
-                    <b>Exact-match combinations:</b>
-                    {awsPlanCombos.exact.slice(0, 3).map((combo, idx) => (
-                      <div key={idx} className="row wrap-actions">
-                        <span>
-                          Collect {combo.bundles.map(b => `${b.blankets} (${awsPointById.get(b.pointId)?.name ?? 'point'})`).join(' + ')} = <b>{combo.total} blankets</b> → Deliver to {site.area}, {site.city}
-                        </span>
-                        <button type="button" className="secondary compact-btn" disabled={awsBusy} onClick={() => setSelectedTaskIds(combo.taskIds)}>
-                          Select exact match
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
+                <Allocation request={awsRequest} free={freeAwsBundles} points={awsPointById}
+                  busy={awsBusy} selected={selectedTaskIds} onSelect={setSelectedTaskIds}
+                  amount={amount} setAmount={setAmount} onRepack={onRepack} />
                 <div className="supplies-list">
                   {freeAwsBundles.map(bundle => {
                     const checked = selectedTaskIds.includes(bundle.taskId)
@@ -980,12 +976,13 @@ export function SiteDetailView({
                   <button
                     type="button"
                     className="compact-btn"
-                    disabled={awsBusy || !awsSelectionCheck.valid}
+                    disabled={awsBusy || !canReserve}
                     onClick={submitAwsMission}
                   >
                     {awsBusy ? 'Reserving bags…' : 'Create draft mission'}
                   </button>
                 </div>
+                {awsSelectionCheck.valid && awsSelectedCoverage > target && <small>Reduce the selection or review the proposed repack before reserving.</small>}
                 {selectedTaskIds.length > 0 && !awsSelectionCheck.valid && (
                   <p className="field-error" role="alert">{awsSelectionCheck.error}</p>
                 )}
@@ -1040,26 +1037,20 @@ export function SiteDetailView({
       {/* SECTION 6: ACTIVITY TIMELINE */}
       <section className="card panel" aria-labelledby="section-timeline">
         <h3 id="section-timeline">{isAwsMode ? '7' : '6'}. Activity timeline</h3>
-        <ol className="timeline-list">
-          {isAwsMode && awsRequest && (
-            <li>
-              <b>Relief request opened.</b>
-              <small>{formatIstTimestamp(new Date(awsRequest.createdAt)) ?? awsRequest.createdAt}</small>
-            </li>
-          )}
-          {isAwsMode && siteAwsMissions.filter(m => !siteEvents.some(e => e.missionId === m.missionId)).map(m => (
-            <li key={m.missionId}>
-              <b>mission ({m.state.toLowerCase()}) for {m.missionCoverageQuantity ?? m.progress.committed} blankets.</b>
-              <small>{m.createdAt ? formatIstTimestamp(new Date(m.createdAt)) : 'Recorded'}</small>
-            </li>
-          ))}
-          {siteEvents.map(ev => (
-            <li key={ev.id}>
-              <b>{ev.text}{ev.bundleId && ` · Bag ${bagCode(ev.bundleId)}`}</b>
-              <small>{isAwsMode ? ev.role ?? 'Coordinator' : ev.actor + ' (local demo)'} · {formatIstTimestamp(new Date(ev.at))}</small>
-            </li>
-          ))}
-        </ol>
+        <DateGroups items={[
+          ...siteEvents,
+          ...(isAwsMode && awsRequest && !siteEvents.some(e => e.action === 'create' && e.requestId === awsRequest.requestId)
+            ? [{ id: awsRequest.requestId, at: awsRequest.createdAt, text: 'Relief request opened.', actor: awsRequest.createdBy }] : []),
+          ...(isAwsMode ? siteAwsMissions.filter(m => !siteEvents.some(e => e.missionId === m.missionId)).map(m => ({
+            id: m.missionId, at: m.createdAt, text: 'Mission (' + m.state.toLowerCase() + ') for ' +
+              (m.missionCoverageQuantity ?? m.progress.committed) + ' blankets.',
+          })) : []),
+        ]}>{rows => <ol className="timeline-list">
+          {rows.map(ev => <li key={ev.id}>
+            <b>{ev.text}{ev.bundleId && ' · Bag ' + bagCode(ev.bundleId)}</b>
+            <small>{ev.actor || ev.role || 'Actor unavailable'} · {ev.at ? formatIstTimestamp(new Date(ev.at)) : 'Time unavailable'}</small>
+          </li>)}
+        </ol>}</DateGroups>
       </section>
     </div>
   )

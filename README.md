@@ -4,7 +4,12 @@ RazaaiRelay helps small relief teams revise blanket allocations when field count
 
 **AWS Winter Hacks 2026 · Blanket Run** · [Hosted application](https://prod.d1p4zfaxkbdasf.amplifyapp.com/) · [Field runbook](DEMO_RUNBOOK.md) · [Video storyboard](DEMO_VIDEO_SCRIPT.md)
 
-> **Fictional demonstration.** The signed-in workspace stores pilot records on AWS. Sites, reports, inventory and handoffs are simulations. There is no live NGO partnership or independently verified beneficiary receipt. Use the isolated rehearsal below to evaluate the workflow without an AWS account.
+> **Fictional demonstration.** All operational data, relief sites, field counts, stock quantities, QR bags, and handoffs in this pilot are simulated. There is no real NGO partnership and no independent beneficiary receipt verification. Use the local rehearsal server or the sign-in page's offline sample to evaluate workflows without an AWS account.
+
+## Intended users
+
+- **Coordinators** (`coordinators` Cognito group): review volunteer field reports and location proposals, create or revise blanket requests, record simulated collection-point stock, repack unassigned free bags (`POST /repack`), create/approve/cancel missions, and audit custody timelines.
+- **Volunteers** (authenticated team users): submit field reports or propose public landmarks, claim assigned pickups, scan permanent `#bundle=` bag QR labels (or enter printed IDs) to confirm collection, record GPS-supported or manual arrival, and report completed handoffs.
 
 ## Why a change of plan matters
 
@@ -32,6 +37,10 @@ For example, a six-blanket mission for Worli can be released when verified deman
 
 Stock is counted once. **Free** is unassigned. **Reserved** includes drafts, open pickups and uncollected claims. **With volunteers** begins at physical collection. **Delivered** means the volunteer reported a handoff. Delivery transfers quantity from active coverage to delivered quantity in the same transaction as the bag and history update. Arrival alone never changes stock.
 
+### Sahaya · Guided navigation (No Bedrock inference active)
+
+Signed-in Coordinator and Volunteer views include **Sahaya**, a deterministic multilingual guide (`English`, `हिंदी`, and `Hinglish`). Sahaya matches questions locally in the browser ([src/guide.js](src/guide.js), [backend/helpTopics.mjs](backend/helpTopics.mjs)), returns numbered navigation steps and role-permitted tab links only, and cannot create, approve, repack, or modify records. The UI explicitly discloses **`Guided help · No AI calls`**: [backend/guideModel.mjs](backend/guideModel.mjs) is an inactive classifier adapter only, and **no Amazon Bedrock model is connected or deployed** in this pilot.
+
 ## Architecture
 
 ```text
@@ -43,9 +52,9 @@ React + Vite on Amplify Hosting
   └── Open-Meteo forecasts and Leaflet / OpenStreetMap tiles
 ```
 
-The pilot runs in Sydney (`ap-southeast-2`). Amplify serves the static client over HTTPS. Cognito provides account identity and coordinator group membership. API Gateway authenticates requests before Lambda handles them. Lambda applies coordinator permissions and ownership checks. DynamoDB conditional writes resolve competing claims, and transactions keep inventory, coverage and activity consistent. IAM limits backend access. CloudWatch receives operational logs. [CloudFormation](pickups.yaml) defines the backend infrastructure.
+The pilot runs in Sydney (`ap-southeast-2`). Amplify Hosting (Job `9`, https://prod.d1p4zfaxkbdasf.amplifyapp.com/) serves the static React/Vite client over HTTPS. Cognito provides account identity and `coordinators` group membership. API Gateway authenticates requests across **18 JWT-protected HTTP routes** before Lambda handles them. Lambda applies coordinator permissions, transaction guards, and ownership checks across modules including `service.mjs`, `requests.mjs`, `field.mjs`, `intake.mjs`, `places.mjs`, `arrival.mjs`, and `handoff.mjs`. DynamoDB conditional writes resolve competing claims, and transactions keep inventory, coverage, and activity consistent. IAM limits backend access, and CloudWatch receives operational logs. [CloudFormation](pickups.yaml) defines the core backend infrastructure (with subsequent incremental routes `POST /pickups/{taskId}/problem`, `POST /places`, `POST /stock`, and `POST /repack` added directly via AWS CLI).
 
-The [Lambda handler](backend/service.mjs) exposes protected operations under `/requests`, `/field`, `/missions` and `/pickups`. The browser does not need AWS credentials. The app uses explicit site coordinates or labelled city forecast fallbacks. Proximity is approximate straight-line distance. Weather can break priority ties and never creates blanket demand.
+The [Lambda handler](backend/service.mjs) exposes protected operations under `/requests`, `/field`, `/missions`, `/pickups`, `/places`, `/stock`, and `/repack`. The browser does not need AWS credentials. The app uses explicit site coordinates or labelled city forecast fallbacks. Proximity is approximate straight-line distance. Weather can break priority ties and never creates blanket demand.
 
 ## Run locally
 
@@ -86,14 +95,15 @@ npm run build
 node --test tests/physicalQr.test.js
 ```
 
-- **Locally tested** — allocation and revision, competing claims, replay protection, rollback, custody, configured Mumbai locations, map URLs, QR restoration with mocked OAuth, retired mission codes and handoff accounting.
+- **Locally tested (199/199 tests passing)** — allocation, repacking (`20 → 18 + 2` conservation), field reports and location-proposal review, Sahaya multilingual routing and role checks, competing claims, replay protection, rollback, custody, configured Mumbai locations, map URLs, QR restoration with mocked OAuth, retired mission codes, and handoff accounting (`npm test`, `npm run lint`, `npm run build`).
+- **Production baseline (`866b703`, Amplify Job 9)** — public HTTPS site, `index-fCAd_-MG.js` / CSS assets (`200`), Cognito PKCE initiation, Offline sample (`0` console errors, responsive at `1280px` and `390px`), Lambda hash invariance, and **18 JWT-protected API routes** verified read-only (`401` on unauthenticated calls). Authenticated live-Cognito clicking of Sahaya inside the Coordinator/Volunteer session remains operator-tested locally until final sign-in walkthrough.
 - **Production checks on December 18, 2026** — public site reachable, Amplify job 4 successful, 15 JWT-protected API routes and existing Mumbai stock inspected read-only.
 - **User-reported physical test · December 19, 2026** — The operator completed the Mumbai run on `9a41ef5` (Amplify Job 7, 17 protected routes). They created a hub and relief site, received simulated stock, assigned a mission, scanned the physical QR at collection, recorded GPS-supported arrival, viewed the temporary receipt and reported handoff. This used real coordinates and AWS transactions for a fictional scenario.
 - The local tests above use simulated identities and data. Separate device checks such as a live two-volunteer claim race and camera-to-Cognito return are outside the reported result. See the [runbook](DEMO_RUNBOOK.md).
 
 ## Pilot limits
 
-The authenticated pilot uses a shared team dataset. City filters are presentation controls, with same-city constraints on regional assignments. It has no production-grade multi-organisation isolation, independent receipt verification, offline write queue or GPS tracking. A browser reload may require sign-in again. Always refresh after an uncertain write. The Mumbai provisioning utility supports a single insert-only configuration slot. Do not run it on shared infrastructure without review and approval.
+The authenticated pilot uses a shared team dataset. City filters are presentation controls, with same-city constraints on regional assignments. It has no production-grade multi-organisation isolation, independent receiver/beneficiary verification, real NGO dispatch integration, offline write queue, live GPS tracking, or deployed Amazon Bedrock AI inference (Sahaya uses deterministic client-side matching only and appears in signed-in or rehearsal workspaces). The field catalog item (`CONFIG#PLACES | FIELD`) is bounded at `80` operations and `60` field bags (`10` bags per intake). A browser reload clears in-memory Cognito tokens and requires sign-in again. Always refresh after an uncertain write. The Mumbai provisioning utility supports a single insert-only configuration slot. Do not run it on shared infrastructure without review and approval.
 
 ## Credits and development disclosure
 

@@ -15,7 +15,7 @@ import {
   signIn,
   signOut,
   switchAccount,
-  tokenDisplayName,
+
 } from './pickupClient'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { fetchWeather } from './weather'
@@ -33,6 +33,7 @@ import {
 } from './operations'
 import { createInitialDemoState, DEFAULT_FRESHNESS_THRESHOLDS } from './reliefDomain'
 import { ReportInbox } from './ReportInbox'
+import { ProfileAccount, AccountControls } from './ProfileAccount'
 import { SitesView } from './SitesView'
 import { SiteDetailView } from './SiteDetailView'
 import { SuppliesView } from './SuppliesView'
@@ -85,12 +86,10 @@ function AboutModal({ open, isAwsMode, onClose }) {
   )
 }
 
-function CoordinatorProfileModal({ open, session, displayName, isAwsMode, liveAwsData, awsRequestsState, field, onClose }) {
+function CoordinatorProfileModal({ open, session, isAwsMode, liveAwsData, awsRequestsState, field, onClose }) {
   if (!open) return null
-  const tokenName = tokenDisplayName(session?.token)
-  const accountLabel = tokenName || (isAwsMode ? displayName : 'Local demo session')
   const openRequests = isAwsMode && awsRequestsState?.status === 'ready'
-    ? (awsRequestsState.items ?? []).filter(r => r.status === 'OPEN').length
+    ? (awsRequestsState.items ?? []).filter(r => r.status === 'OPEN' && r.outstandingQuantity > 0).length
     : null
   const unverifiedReports = isAwsMode && field?.status === 'ready'
     ? (field.observations ?? []).filter(o => o.verification === 'Unverified').length
@@ -106,18 +105,18 @@ function CoordinatorProfileModal({ open, session, displayName, isAwsMode, liveAw
           <button type="button" className="secondary compact-btn" onClick={onClose}>Close</button>
         </div>
         <div className="profile-grid">
-          <div><small>Account identifier</small><b>{accountLabel}</b></div>
-          <div><small>Role</small><b>Coordinator</b></div>
+          <ProfileAccount session={session} />
           <div><small>Workspace</small><b>{isAwsMode ? (session?.fixture ? 'Shared pilot team (Local rehearsal)' : 'Shared pilot team') : 'Offline browser demo'}</b></div>
           <div><small>Status</small><b>Read-only session summary</b></div>
         </div>
         {isAwsMode ? (
           <div className="explain-box">
             <b>Current workspace summary</b>
+            {openRequests === 0 && activeMissions === 0 && unverifiedReports === 0 && <p>No outstanding requests, active missions or unverified reports.</p>}
             <p>
-              {openRequests === null ? 'Requests: loading/unavailable' : `${openRequests} open relief requests`}
+              {openRequests === null ? 'Requests: loading/unavailable' : `${openRequests} requests awaiting handoff`}
               {' · '}
-              {unverifiedReports === null ? 'reports pending' : `${unverifiedReports} unverified field reports`}
+              {unverifiedReports === null ? 'reports loading/unavailable' : `${unverifiedReports} unverified field report${unverifiedReports === 1 ? '' : 's'}`}
               {' · '}
               {activeMissions === null ? 'missions unavailable' : `${activeMissions} active missions`}
             </p>
@@ -126,8 +125,10 @@ function CoordinatorProfileModal({ open, session, displayName, isAwsMode, liveAw
           <p className="notice">Offline browser sample session. Switch to a live team account to manage shared AWS records.</p>
         )}
         <small>
-          Responsibility &amp; safety: Coordinators review field reports and approve blanket requests and missions. Protected claimed/collected bags cannot be silently cancelled. This profile reflects session and team data only—no personal contact data or NGO membership is stored or claimed.
+          Coordinators review field reports and approve blanket requests and missions. Protected claimed/collected bags cannot be silently cancelled. This summary covers the team, including historical reports.
         </small>
+        {isAwsMode && <AccountControls session={session}/>}
+
       </div>
     </div>
   )
@@ -463,11 +464,16 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
   async function handleField(body) {
     if (!sessionToken || awsBusy) return null
     const handlesOwnRefresh = ['revise', 'keep'].includes(body.action)
-    const successText = body.action === 'verify' ? 'Approved for planning. Review the blanket request next.'
+    const successText = body.action === 'archive' ? 'Site archived for the team. History is preserved.'
+      : body.action === 'restore' ? 'Site restored for the team.'
+      : body.action === 'observe' ? 'Field observation saved.'
+      : body.action === 'verify' ? 'Approved for planning. Review the blanket request next.'
       : body.action === 'create' ? 'Blanket request created from the verified count.'
       : body.action === 'approveSite' ? 'Site approved. Review the original observation below.'
       : ['reject', 'rejectSite'].includes(body.action) ? 'Rejection recorded. No demand changed.'
       : body.action === 'keep' ? 'Decision recorded. Blanket request and custody unchanged.'
+      : body.action === 'archive' ? 'Site archived for the team. Historical records remain available.'
+      : body.action === 'restore' ? 'Site restored to active planning.'
         : 'Blanket request saved. Check remaining allocation under Plan a mission.'
     const before = awsRequestsState.items.find(r => r.siteId === body.siteId)?.requestedQuantity ?? null
     setAwsBusy(true)
@@ -531,6 +537,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
   const displayName = session
     ? session.displayName || 'Coordinator'
     : 'Demo Coordinator - Coordinator'
+  const archived = liveAwsData?.places?.archivedSiteIds ?? []
   const siteState = isAwsMode ? {
     ...demoState, manualOrder: {}, thresholds: DEFAULT_FRESHNESS_THRESHOLDS,
     observations: flagEarlierCounts(field.observations, field.events), events: field.events, requests: [],
@@ -687,7 +694,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
         {isAwsMode && tab === 'Sites' && awsMessage && <p className={'notice' + (awsMessageWarn ? ' warning' : '')} role="status">{awsMessage}</p>}
         {isAwsMode && tab === 'Field reports' && <>
           {awsMessage && <p className="notice" role="status">{awsMessage}</p>}
-          <ReportInbox field={field} observations={siteState.observations} sites={liveAwsData?.places?.sites}
+          <ReportInbox archived={archived} field={field} observations={siteState.observations} sites={liveAwsData?.places?.sites}
             requests={awsRequestsState.status === 'ready' ? awsRequestsState.items : null}
             busy={awsBusy} refresh={() => handleRefreshAws()} save={handleField}
             open={(id, section) => {
@@ -699,7 +706,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
         </>}
         {tab === 'Sites' && !selectedSiteId && (
           <>
-          <SitesView
+          <SitesView onField={handleField}
             fixture={session?.fixture}
             setup={isAwsMode && <Intake session={session} data={liveAwsData} refresh={syncLiveAws} openSite={setSelectedSiteId} />}
             mode={isAwsMode ? 'aws' : 'demo'}
@@ -722,7 +729,16 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
         {session?.review && selectedSiteId === session.review.siteId && tab === 'Sites' &&
           <p className="notice warning" role="status">Previous selection · {session.review.bags.map(b => bagCode(b.bundleId)).join(', ')}.
             Check Missions before selecting bags again. No action was retried.</p>}
-        {tab === 'Sites' && selectedSiteId && (
+        {tab === 'Sites' && selectedSiteId && archived.includes(selectedSiteId) && (
+          <section className="card panel">
+            <h2>{getReliefSite(selectedSiteId, liveAwsData.places.sites)?.name} · Archived</h2>
+            <button onClick={() => setSelectedSiteId(null)}>Back to sites</button>
+            <p>History is read-only. Restore from Archived sites to resume planning.</p>
+            {field.events.filter(e => e.siteId === selectedSiteId).map(e =>
+              <p key={e.id}>{new Date(e.at).toLocaleString()} · {e.text}</p>)}
+          </section>
+        )}
+        {tab === 'Sites' && selectedSiteId && !archived.includes(selectedSiteId) && (
           <SiteDetailView
             key={selectedSiteId}
             fixture={session?.fixture}
@@ -795,7 +811,6 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
       <CoordinatorProfileModal
         open={profileOpen}
         session={session}
-        displayName={displayName}
         isAwsMode={isAwsMode}
         liveAwsData={liveAwsData}
         awsRequestsState={awsRequestsState}

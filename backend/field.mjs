@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto'
-import { validSite, siteCities } from './requests.mjs'
+import { activeRequestKey, validSite, siteCities } from './requests.mjs'
 
 const key = (site, id) => ({ PK: { S: 'SITE#' + site }, SK: { S: id } })
 const count = n => Number.isSafeInteger(n) && n >= 0 && n <= 100000
@@ -13,6 +13,7 @@ function validate(input, cities = siteCities) {
     observationId, requestId, expectedRequestVersion, requestedQuantity, cancelMissionIds } = input
   if (!validSite(siteId, cities) || !id(clientRequestId)) return 'Choose a site and supply a valid operation ID.'
   const keys = {
+    archive: [], restore: [],
     observe: ['peopleLacking', 'exposure', 'ageBands', 'notes'],
     verify: ['observationId', 'reason'],
     reject: ['observationId', 'reason'],
@@ -28,6 +29,7 @@ function validate(input, cities = siteCities) {
       !Number.isFinite(Date.parse(input.deliverBy)) || new Date(input.deliverBy).toISOString() !== input.deliverBy)) {
     return 'Use a valid ISO delivery deadline.'
   }
+  if (action === 'archive' || action === 'restore') return
   if (action === 'observe') {
     if (!count(peopleLacking) || !['Outdoors', 'Partially sheltered', 'Indoors'].includes(exposure) ||
         typeof notes !== 'string' || notes.length > 500) return 'Enter a whole count from 0 to 100,000, shelter and up to 500 characters of notes.'
@@ -172,7 +174,24 @@ export function fieldStore(db, table, requests, cancellation, isConflict, getSit
     const writes = []
     const details = { action, fingerprint, role: coordinator ? 'Coordinator' : 'Volunteer' }
     let text
-    if (action === 'observe') {
+    if (old?.archived && action !== 'restore') return conflict('This site is archived. Restore it before making changes.')
+    if (action === 'archive') {
+      // A linked draft must reserve positive uncovered demand. Lock the
+      // request snapshot (or its absence) while switching the field head.
+      const [request] = await requests.list(siteId)
+      if (request?.activeCoverageQuantity) return conflict('Active missions or bags in custody must be resolved before archiving.')
+      if (request && request.requestedQuantity !== request.deliveredQuantity) return conflict('Uncovered demand remains. Review the blanket request before archiving.')
+      writes.push({ ConditionCheck: {
+        TableName: table, Key: activeRequestKey(siteId),
+        ...(request ? { ConditionExpression: '#v = :v', ExpressionAttributeNames: { '#v': 'version' },
+          ExpressionAttributeValues: { ':v': { N: String(request.version) } } }
+          : { ConditionExpression: 'attribute_not_exists(PK)' }),
+      } })
+      text = 'Site archived'
+    } else if (action === 'restore') {
+      if (!old?.archived) return conflict('This site is already active.')
+      text = 'Site restored'
+    } else if (action === 'observe') {
       const { peopleLacking, exposure, notes, ageBands } = input
       head.sequence++
       head.latest = randomUUID()
@@ -241,7 +260,7 @@ export function fieldStore(db, table, requests, cancellation, isConflict, getSit
       }
     }
     writes.push({ Put: {
-      TableName: table, Item: { ...Key, data: { S: JSON.stringify(head) }, revision: { S: randomUUID() } },
+      TableName: table, Item: { ...Key, ...(action === 'archive' && { archived: { BOOL: true } }), data: { S: JSON.stringify(head) }, revision: { S: randomUUID() } },
       ...(old ? { ConditionExpression: '#rev = :old', ExpressionAttributeNames: { '#rev': 'revision' },
         ExpressionAttributeValues: { ':old': old.revision } } : { ConditionExpression: 'attribute_not_exists(PK)' }),
     } })
@@ -274,5 +293,10 @@ export function fieldStore(db, table, requests, cancellation, isConflict, getSit
     const { peopleLacking, exposure, reportedAt, demo } = report
     return { peopleLacking, exposure, reportedAt, demo: Boolean(demo), verified: head.verified }
   }
-  return { list, save, activity, latest }
+  async function archivedIds() {
+    const ids = Object.keys(await getSiteCities())
+    const heads = await Promise.all(ids.map(site => read(key(site, 'FIELD#HEAD'))))
+    return ids.filter((_, i) => heads[i]?.archived?.BOOL)
+  }
+  return { list, save, activity, latest, archivedIds }
 }

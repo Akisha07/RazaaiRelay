@@ -1,6 +1,7 @@
 // Shared by the local guide and optional server classifier. Values are existing
 // React tab names, never URLs, callbacks, parameters or write operations.
 const coordinator = {
+  change: 'Sites', custody: 'Missions', labels: 'Missions',
   observe: 'Sites',
   review: 'Field reports',
   verified: 'Sites',
@@ -13,6 +14,7 @@ const coordinator = {
   supplies: 'Supplies',
 }
 const volunteer = {
+  collection: 'Tasks', available: 'Tasks',
   report: 'Report',
   propose: 'Report',
   claim: 'Tasks',

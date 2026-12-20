@@ -79,7 +79,7 @@ export function requestStore(db, table, getSiteCities = () => siteCities) {
     return rows.filter(Boolean)
   }
 
-  async function create({ siteId, requestedQuantity, clientRequestId }, subject, linkedWrites = () => []) {
+  async function create({ siteId, requestedQuantity, clientRequestId }, subject, linkedWrites) {
     const cities = await getSiteCities()
     const item = {
       ...activeRequestKey(siteId),
@@ -96,7 +96,13 @@ export function requestStore(db, table, getSiteCities = () => siteCities) {
       ...operationKey(clientRequestId), requestId: item.requestId, siteId: item.siteId,
       requestedQuantity: item.requestedQuantity, createdBy: item.createdBy,
     }
-    await db.transactWriteItems({ TransactItems: [insert(item), insert(operation), ...linkedWrites(item.requestId.S)] })
+    await db.transactWriteItems({ TransactItems: [insert(item), insert(operation),
+      // Report-based creation already checks and writes this same head.
+      ...(linkedWrites ? linkedWrites(item.requestId.S) : [{ ConditionCheck: {
+        TableName: table, Key: { PK: item.PK, SK: { S: 'FIELD#HEAD' } },
+        ConditionExpression: 'attribute_not_exists(#archived)', ExpressionAttributeNames: { '#archived': 'archived' },
+      } }]),
+    ] })
     return requestView(item, siteId, cities)
   }
 
@@ -107,6 +113,9 @@ export function requestStore(db, table, getSiteCities = () => siteCities) {
       return { message: 'This clientRequestId was already used for a different request.' }
     }
     const [current] = await list(siteId)
+    if (!current && (await read({ PK: activeRequestKey(siteId).PK, SK: { S: 'FIELD#HEAD' } }))?.archived) {
+      return { message: 'Restore the archived site before opening a request.' }
+    }
     if (!current) throw new Error('Cannot confirm request outcome')
     if (!operation) return { message: 'This site already has an open relief request.' }
     if (current.requestId !== operation.requestId?.S || current.clientRequestId !== clientRequestId ||

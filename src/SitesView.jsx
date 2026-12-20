@@ -34,7 +34,7 @@ export function SitesView({
   forecasts,
   weatherStatus,
   now,
-  onOpenSite,
+  onOpenSite, onField,
   onRefreshWeather,
   liveAwsData = null,
   liveAwsRequests = [],
@@ -57,7 +57,9 @@ export function SitesView({
   const awsLedger = isAwsMode ? deriveAwsFourStateLedger(inventoryScope(liveAwsData, city.id)) : null
   const awsRequestsBySite = new Map(liveAwsRequests.map(req => [req.siteId, req]))
 
-  const mapped = baseRows.map(row => {
+  const archived = liveAwsData?.places?.archivedSiteIds ?? []
+  const retired = baseRows.filter(row => archived.includes(row.site.id))
+  const mapped = baseRows.filter(row => !archived.includes(row.site.id)).map(row => {
     if (!isAwsMode) {
       const assigned = demoState.missions.filter(m => m.siteId === row.site.id && m.status !== 'Cancelled')
         .reduce((sum, m) => sum + m.blankets, 0)
@@ -290,7 +292,7 @@ export function SitesView({
         <p role="status" className="notice">{fieldStatus === 'loading' ? 'Loading reports and ranking sites…' : 'Priority unavailable. Refresh records to try again.'}</p> :
       visibleRows.length === 0 ? (
         <div className="card panel">
-          <p className="notice">No visible featured sites in {city.name}. Switch to <b>All sites</b> or restore hidden demo sites above (browser-local preference only).</p>
+          <p className="notice">{rows.length ? 'No visible featured sites. Switch to All sites.' : 'No active sites in this city.'}</p>
         </div>
       ) : (
       <div className="site-rank-list">
@@ -299,6 +301,8 @@ export function SitesView({
           const coverPct = needCount > 0 ? Math.min(100, (couldCover / needCount) * 100) : 0
           const hasAwsMismatch = isAwsMode && awsRequest && latestObs && latestObs.verification !== 'Rejected' && !latestObs.beforeHandoff && latestObs.peopleLacking !== awsRequest.outstandingQuantity
           const hasDemoMismatch = !isAwsMode && latestObs && request && request.status !== 'Closed' && latestObs.peopleLacking !== request.needed
+          const blocked = awsRequest?.activeCoverageQuantity ? 'Active missions or bags in custody'
+            : awsRequest?.outstandingQuantity ? 'Uncovered demand remains' : ''
           const featured = isFeaturedDemoSite(site.id)
           const isHidden = hiddenSiteIds.includes(site.id)
 
@@ -433,6 +437,16 @@ export function SitesView({
                   <button type="button" onClick={() => onOpenSite(site.id)}>
                     {hasAwsMismatch ? 'Review change' : isAwsMode && unmet ? 'Plan delivery' : latestObs || awsRequest ? 'Open site' : 'Record need'} <Icon name="arrowRight" size={15} />
                   </button>
+                  {isAwsMode && <details>
+                    <summary>Archive site</summary>
+                    {blocked ? <small>{blocked}. Resolve before archiving.</small> :
+                      <button className="secondary compact-btn" disabled={awsBusy || awsRequestsStatus !== 'ready'}
+                        onClick={() => {
+                          if (window.confirm('Archive ' + site.name + ' for everyone? History stays accessible and you can restore it.')) {
+                            onField({ action: 'archive', siteId: site.id })
+                          }
+                        }}>Archive for team</button>}
+                  </details>}
                   {featured && (
                     <button
                       type="button"
@@ -449,6 +463,13 @@ export function SitesView({
           )
         })}
       </div>)}
+      {isAwsMode && <details className="card panel">
+        <summary>Archived sites · {city.name} ({retired.length})</summary>
+        {retired.map(({site}) => <div key={site.id} className="row wrap-actions">
+          <button className="secondary" onClick={() => onOpenSite(site.id)}>{site.name} · History</button>
+          <button disabled={awsBusy} onClick={() => onField({ action: 'restore', siteId: site.id })}>Restore site</button>
+        </div>)}
+      </details>}
     </div>
   )
 }

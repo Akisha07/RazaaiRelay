@@ -91,15 +91,11 @@ test('Sahaya guide preserves user-facing identity, docked panel, grouped suggest
   const pickups = readFileSync(new URL('../src/Pickups.jsx', import.meta.url), 'utf8')
   const aboutAndReadme = `${app}\n${readFileSync(new URL('../README.md', import.meta.url), 'utf8')}`
   for (const text of [
-    "aria-label={open ? 'Close Sahaya' : 'Open Sahaya'}",
+    "aria-label={open ? t('close') : t('launcher')}",
     '<aside',
     'id="sahaya-panel"',
     '<h2 id="sahaya-title">Sahaya</h2>',
-    'Your RazaaiRelay Guide',
-    'Ask Sahaya',
-    'Need help? Ask Sahaya',
-    "Hi, I&apos;m Sahaya! 👋 I can help you navigate RazaaiRelay. Ask me in English, हिंदी, or Hinglish.",
-    'Step-by-step guidance · {role}',
+    "t('title')", "t('tip')", "t('welcome')", "t('source')",
     '/sahaya-mascot.png',
     'alt=""',
   ]) assert.ok(ui.includes(text), text)
@@ -156,4 +152,67 @@ test('Pass B Sahaya multilingual guidance covers new topics, role filtering, amb
   assert.equal(unknownHelp.tab, undefined)
   assert.ok(unknownHelp.suggestions.length >= 3)
   assert.doesNotMatch(unknownHelp.steps.join(' '), /sent to your team|updated|dispatched/i)
+})
+
+import { listen, recognitionAPI } from '../src/speech.js'
+import { words } from '../src/sahayaText.js'
+
+for (const lang of [0,1,2]) test('localized questions, ambiguity, manual override and guidance '+lang, async () => {
+  for (const role of [staff,helper]) {
+    const items = topicGroups(role,lang).flatMap(g => g.items)
+    assert.deepEqual(items.map(i=>i.topic).sort(),Object.keys(destinations(role)).sort())
+    for (const {topic,question} of items) {
+      const result = await answer(role,question)
+      assert.equal(result.topic,topic,question)
+      assert.equal(result.lang,lang,question)
+      assert.equal(result.tab,destination(role,topic))
+    }
+    const ambiguous = await answer(role,['report','रिपोर्ट के बारे में बताओ','Report kaise bheju?'][lang])
+    assert.equal(ambiguous.lang,lang)
+    assert.ok(ambiguous.choices?.length,role)
+    const unknown = await answer(role,'???',undefined,lang)
+    for (const choice of [...ambiguous.choices,...unknown.suggestions]) assert.deepEqual(choice,items.find(i=>i.topic===choice.topic))
+    assert.equal(unknown.lang,lang)
+    assert.equal((await answer(role,'',undefined,lang)).error,words.empty[lang])
+    const other = role === staff ? helper : staff
+    const blocked = topicGroups(other, lang).flatMap(g=>g.items).find(i=>i.topic===(role===staff?'scan':'review'))
+    const restricted = await answer(role,blocked.question)
+    assert.ok(restricted.restricted)
+    assert.equal(restricted.lang,lang)
+    assert.equal(restricted.tab,undefined)
+    assert.equal((await answer(role,'x'.repeat(limit+1),undefined,lang)).error,words.empty[lang])
+    assert.equal((await answer(role,items[0].question,undefined,(lang+1)%3)).lang,(lang+1)%3)
+  }
+})
+
+test('speech support, final review, permission, stop and close',()=>{
+  let mic, status, text
+  class Fake {
+    start(){ mic=this }
+    stop(){ this.onend() }
+    abort(){ this.aborted=true }
+  }
+  const start=lang=>listen(recognitionAPI({webkitSpeechRecognition:Fake}),lang,s=>status=s,t=>text=t)
+  listen(recognitionAPI({}),0,s=>status=s)
+  assert.equal(status,'unavailable')
+  const first=start(0)
+  assert.equal(mic.lang,'en-IN')
+  mic.onresult({results:[[{transcript:'partial'}]]})
+  assert.equal(text,undefined)
+  mic.onresult({results:[{isFinal:true,0:{transcript:'review'}}]})
+  assert.equal(text,'review')
+  first.stop()
+  assert.equal(status,'stopped')
+  start(1)
+  assert.equal(mic.lang,'hi-IN')
+  mic.onerror({error:'not-allowed'})
+  mic.onend()
+  assert.equal(status,'denied')
+  start(0)
+  mic.onerror({error:'network'})
+  assert.equal(status,'speechError')
+  const last=start(2)
+  assert.equal(mic.lang,'hi-IN')
+  last.abort()
+  assert.ok(mic.aborted)
 })

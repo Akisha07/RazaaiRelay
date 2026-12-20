@@ -200,15 +200,25 @@ export function consumeSwitchAccountIntent() {
 }
 
 export function tokenDisplayName(token) {
+  const identity = sessionIdentity(token)
+  return identity?.name ?? identity?.account ?? null
+}
+
+// Display only. API authorization still comes from the verified access token.
+export function sessionIdentity(token) {
   if (typeof token !== 'string') return null
   const parts = token.split('.')
   if (parts.length !== 3) return null
   try {
     const padded = parts[1].replaceAll('-', '+').replaceAll('_', '/')
     const json = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='))
-    const payload = JSON.parse(json)
-    const candidate = payload.name || payload.username || payload['cognito:username']
-    return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : null
+    const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(json, c => c.charCodeAt(0))))
+    const clean = value => typeof value === 'string' && value.trim() ? value.trim() : null
+    return {
+      account: clean(payload.username) || clean(payload['cognito:username']) || clean(payload.sub),
+      name: clean(payload.name),
+      email: clean(payload.email),
+    }
   } catch {
     return null
   }

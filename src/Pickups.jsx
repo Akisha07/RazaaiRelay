@@ -9,9 +9,10 @@ import { ObservationForm } from './FieldPanel'
 import { bagCode } from './drift'
 import { useState, useEffect } from 'react'
 import { Icon } from './Art'
-import { openBundleActions, pickupRequest, scannedLabel, scannedBundle, tokenDisplayName } from './pickupClient'
+import { openBundleActions, pickupRequest, scannedLabel, scannedBundle } from './pickupClient'
 import { CollectionStep, DestinationStep } from './CustodySteps'
 import { volunteerTasks, custodyStage, arrivalLabel } from './operations'
+import { ProfileAccount, AccountControls } from './ProfileAccount'
 import { useOperations } from './useOperations'
 
 function custodyStatusLabel(task) {
@@ -232,16 +233,20 @@ export function Pickups({ session }) {
           <span className="pill neutral-pill">{session.fixture ? 'Local rehearsal' : 'Shared pilot team'}</span>
         </div>
         <div className="profile-grid">
-          <div><small>Account identifier</small><b>{tokenDisplayName(session.token) || 'Signed-in volunteer account'}</b></div>
-          <div><small>Role</small><b>{session.role}</b></div>
+          <ProfileAccount session={session}/>
+          <div><small>Workspace</small><b>{session.fixture ? 'In-memory rehearsal' : 'Shared AWS workspace'}</b></div>
           <div><small>Claimed (awaiting collection)</small><b>{claimedActive}</b></div>
           <div><small>Bags currently with you</small><b>{collectedCount}</b></div>
           <div><small>Completed volunteer-reported handoffs</small><b>{history.length}</b></div>
         </div>
         <div className="explain-box">
+          <p role="status">{busy ? 'Refreshing task summary…' : stale ? 'Last known tasks. Refresh before relying on these counts.' :
+            !claimedActive && !collectedCount && !history.length ? 'No assigned bags or handoffs in this workspace yet.' :
+            history.reduce((sum,t) => sum + t.blankets,0) + ' blankets reported handed off by you.'}</p>
           <b>Safety &amp; responsibility reminder</b>
           <p>Confirm physical bag QR or label ID only at pickup, keep collected bags secure until handoff, and report delays or damage promptly. Never enter private addresses or beneficiary names; no extra personal profile data is stored.</p>
         </div>
+        <AccountControls session={session}/>
       </section>}
       {tab === 'Tasks' && <>
       <div className="row section-title">

@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -23,7 +24,7 @@ import {
   validateObservationDraft,
   verifyObservationSnapshot,
 } from '../src/reliefDomain.js'
-import { tokenDisplayName } from '../src/pickupClient.js'
+import { sessionIdentity, tokenDisplayName } from '../src/pickupClient.js'
 
 test('Phase 1 geography exposes 2-decimal approx coords, retired Maple/Cedar, and non-participant listings', () => {
   for (const place of [...RELIEF_SITES, ...COLLECTION_POINTS]) {
@@ -154,4 +155,12 @@ test('tokenDisplayName decodes JWT payload username safely without exposing secr
     .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
   assert.equal(tokenDisplayName(`hdr.${payload}.sig`), 'coordinator-demo')
   assert.equal(tokenDisplayName('bad-token'), null)
+})
+
+test('profile uses only available display claims, including UTF-8, without exposing the token', () => {
+  const token = claims => 'a.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.b'
+  assert.deepEqual(sessionIdentity(token({username:'staff',name:'किरण',email:'a@example.org',private:'omit'})),
+    {account:'staff',name:'किरण',email:'a@example.org'})
+  assert.deepEqual(sessionIdentity(token({sub:'id'})), {account:'id',name:null,email:null})
+  assert.equal(sessionIdentity('bad'),null)
 })

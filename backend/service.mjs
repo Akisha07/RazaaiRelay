@@ -392,6 +392,13 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       readBundle, missionTaskList, missionLink, missionView, loadMission, inventoryView, optionsView, cancellation,
     } = scopedServices(catalog, current?.retired ?? {})
 
+    async function planningPlaces() {
+      const archivedSiteIds = reliefTable ? await field.archivedIds() : []
+      return archivedSiteIds.length
+        ? { places: { sites: catalog.extraSites, points: catalog.extraPoints, archivedSiteIds } }
+        : placesPayload
+    }
+
     // Coordinator role comes from the signed cognito:groups claim. Frontend
     // changes cannot forge it, and a volunteer token never carries it.
     const groups = parseGroups(claims['cognito:groups'])
@@ -525,7 +532,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           available: pickups.filter(p => p.pointId === point.id && p.state === 'AVAILABLE' &&
             p.missionState === 'APPROVED').reduce((sum, p) => sum + p.blankets, 0),
         }))
-        return reply(200, { collectionPoints, pickups, ...placesPayload,
+        return reply(200, { collectionPoints, pickups, ...await planningPlaces(),
           ...(current?.retired && { retiredBundleIds: Object.keys(current.retired) }) })
       }
 
@@ -757,7 +764,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         const missions = missionItems.map(item => missionView(item, rows))
           .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '') ||
             a.missionId.localeCompare(b.missionId))
-        return reply(200, { inventory: inventoryView(rows), options: optionsView(rows), missions, ...(current?.retired && { retired: current.retired }), ...placesPayload })
+        return reply(200, { inventory: inventoryView(rows), options: optionsView(rows), missions, ...(current?.retired && { retired: current.retired }), ...await planningPlaces() })
       }
 
       if (event.routeKey === 'POST /missions') {

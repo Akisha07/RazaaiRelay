@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { answer, limit, topicGroups } from './guide'
+import { listen, recognitionAPI } from './speech'
+import { words, openLabel } from './sahayaText'
+import { answer, detectLanguage, limit, topicGroups } from './guide'
 import { destination } from '../backend/helpTopics.mjs'
 import './ask.css'
 
@@ -76,7 +78,33 @@ export function AskRelay({ role, navigate }) {
   const [reply, setReply] = useState(null)
   const [question, setQuestion] = useState('')
 
-  const groups = topicGroups(role)
+  const [manual, setManual] = useState(null)
+  const [voice, setVoice] = useState('')
+  const [copy, setCopy] = useState('')
+  const mic = useRef(null)
+  const body = useRef(null)
+  const lang = manual ?? detectLanguage(question || input)
+  const t = key => words[key][lang]
+  const groups = topicGroups(role, lang)
+  const Recognition = recognitionAPI()
+  useEffect(() => () => mic.current?.abort(), [])
+  function stopVoice() {
+    mic.current?.abort()
+    mic.current = null
+    setVoice('')
+  }
+  function speak() {
+    if (voice === 'listening') return mic.current?.stop()
+    mic.current = listen(Recognition, lang, setVoice, text => {
+      setInput(old => (old + ' ' + text).trim().slice(0, limit))
+      inputRef.current?.focus()
+    })
+  }
+  function changeLanguage(value) {
+    stopVoice()
+    setManual(value)
+    if (reply) ask(question, value)
+  }
   useEffect(() => {
     if (!open) return
     const id = requestAnimationFrame(() => inputRef.current?.focus())
@@ -96,6 +124,7 @@ export function AskRelay({ role, navigate }) {
   }
 
   function closePanel() {
+    stopVoice()
     setOpen(false)
     requestAnimationFrame(() => launcherRef.current?.focus())
   }
@@ -105,16 +134,19 @@ export function AskRelay({ role, navigate }) {
     else openPanel()
   }
 
-  async function ask(value) {
+  async function ask(value, override = manual) {
     if (busy) return
+    stopVoice()
+    setCopy('')
+    body.current?.scrollTo(0, 0)
     setBusy(true)
     setQuestion(value.trim())
     try {
-      const result = await answer(role, value)
+      const result = await answer(role, value, undefined, override)
       setReply(result)
       if (!result.error) setInput('')
     } catch {
-      setReply({ error: 'Sahaya is unavailable right now. Try another question.' })
+      setReply({ error: t('error') })
     } finally {
       setBusy(false)
     }
@@ -128,7 +160,7 @@ export function AskRelay({ role, navigate }) {
         <aside
           id="sahaya-panel"
           className="sahaya-panel"
-          aria-label="Sahaya guidance panel"
+          aria-labelledby="sahaya-title" lang={['en','hi','hi-Latn'][lang]}
           onKeyDown={e => {
             if (e.key === 'Escape') {
               e.stopPropagation()
@@ -141,37 +173,45 @@ export function AskRelay({ role, navigate }) {
               <SahayaMascot size={32} inHeader={true} />
               <div>
                 <h2 id="sahaya-title">Sahaya</h2>
-                <p className="ask-subtitle">Your RazaaiRelay Guide</p>
+                <p className="ask-subtitle">{t('title')}</p>
               </div>
             </div>
             <button
               type="button"
               className="secondary compact-btn"
-              aria-label="Close Sahaya"
+              aria-label={t('close')}
               onClick={closePanel}
             >
-              Close
+              {t('close')}
             </button>
           </header>
 
+          <div className="sahaya-languages" role="group" aria-label={t('language')}>
+            {[t('auto'), 'English', 'हिंदी', 'Hinglish'].map((name, i) => {
+              const value = i === 0 ? null : i - 1
+              return <button type="button" key={i} disabled={busy} aria-pressed={manual === value}
+                className={manual === value ? '' : 'secondary'} onClick={() => changeLanguage(value)}>{name}</button>
+            })}
+          </div>
+          <div className="sahaya-body" ref={body}>
           <div className="sahaya-meta">
-            <small>Step-by-step guidance · {role}</small>
+            <small>{t('source')} · {t(role)}</small>
             <small className="sahaya-privacy">
-              Shows instructions and screen links only. Omit names, bag IDs, and private addresses.
+              {t('privacy')}
             </small>
           </div>
 
-          <div className="sahaya-body">
+
             <div aria-live="polite" aria-busy={busy} className="sahaya-thread">
               {busy ? (
-                <p role="status" className="ask-reply">Finding steps…</p>
+                <p role="status" className="ask-reply">{t('loading')}</p>
               ) : reply?.error ? (
                 <p role="alert" className="sahaya-error">{reply.error}</p>
               ) : reply ? (
                 <>
                   <p className="ask-question" dir="auto">{question}</p>
                   <div className="ask-reply">
-                    <b>{reply.source}{target && ' · ' + target}</b>
+                    <b>{reply.source}</b>
                     {reply.steps.length === 1 && (reply.unknown || reply.restricted || reply.ambiguous) ? (
                       <p lang={['en', 'hi', 'hi-Latn'][reply.lang]}>{reply.steps[0]}</p>
                     ) : (
@@ -198,7 +238,7 @@ export function AskRelay({ role, navigate }) {
 
                     {reply.suggestions?.length > 0 && (
                       <div className="sahaya-choice-list">
-                        <small>Supported topics for your role:</small>
+                        <small>{t('supported')}</small>
                         {reply.suggestions.map(s => (
                           <button
                             key={s.topic}
@@ -224,21 +264,35 @@ export function AskRelay({ role, navigate }) {
                             window.scrollTo(0, 0)
                           }}
                         >
-                          Open {target}
+                          {openLabel(target, lang)}
                         </button>
                       </div>
                     )}
+                    {reply.unknown && <>
+                      <button type="button" className="secondary compact-btn" onClick={async () => {
+                        try { await navigator.clipboard.writeText(question); setCopy('copied') }
+                        catch { setCopy('failed') }
+                      }}>{t('copy')}</button>
+                      {copy && <p role="status">{t(copy)}</p>}
+                    </>}
                   </div>
                 </>
               ) : (
                 <p className="ask-reply">
-                  Hi, I&apos;m Sahaya! 👋 I can help you navigate RazaaiRelay. Ask me in English, हिंदी, or Hinglish.
+                  {t('welcome')}
                 </p>
               )}
             </div>
 
+            {reply && <button className="secondary compact-btn" type="button" onClick={() => {
+              stopVoice()
+              setReply(null)
+              setQuestion('')
+              setInput('')
+              inputRef.current?.focus()
+            }}>{t('another')}</button>}
             <details className="sahaya-topics" open={!reply}>
-              <summary>Common tasks by category</summary>
+              <summary>{t('common')}</summary>
               <div className="sahaya-groups">
                 {groups.map(group => (
                   <div key={group.label} className="sahaya-group">
@@ -262,16 +316,23 @@ export function AskRelay({ role, navigate }) {
             </details>
           </div>
 
+          <small className="speech-note" role="status">{t(Recognition ? voice || 'speech' : 'unavailable')}</small>
           <form className="sahaya-form" onSubmit={e => { e.preventDefault(); ask(input) }}>
             <input
               ref={inputRef}
-              aria-label="Ask Sahaya"
-              placeholder="Ask in English, हिंदी, or Hinglish…"
+              aria-label={t('question')}
+              placeholder={t('question')}
               maxLength={limit}
               value={input}
               onChange={e => setInput(e.target.value)}
             />
-            <button type="submit" disabled={busy}>Ask</button>
+            <button type="button" className="secondary mic" disabled={!Recognition || busy} aria-pressed={voice === 'listening'}
+              aria-label={t(voice === 'listening' ? 'stop' : 'mic')} onClick={speak}>
+              <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="2" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/>
+              </svg>
+            </button>
+            <button type="submit" disabled={busy || voice === 'listening'}>{t('ask')}</button>
           </form>
         </aside>
       )}
@@ -279,11 +340,11 @@ export function AskRelay({ role, navigate }) {
       <div className="sahaya-launcher-wrap">
         {!open && !nudgeDismissed && (
           <div className="sahaya-nudge" role="status">
-            <span>Need help? Ask Sahaya ✨</span>
+            <span>{t('tip')} ✨</span>
             <button
               type="button"
               className="sahaya-nudge-close"
-              aria-label="Dismiss Sahaya tip"
+              aria-label={t('dismiss')}
               onClick={dismissNudge}
             >
               ×
@@ -296,11 +357,11 @@ export function AskRelay({ role, navigate }) {
           className="sahaya-launcher"
           aria-expanded={open}
           aria-controls={open ? 'sahaya-panel' : undefined}
-          aria-label={open ? 'Close Sahaya' : 'Open Sahaya'}
+          aria-label={open ? t('close') : t('launcher')}
           onClick={togglePanel}
         >
           <SahayaMascot size={24} />
-          <span>Ask Sahaya</span>
+          <span>{t('launcher')}</span>
         </button>
       </div>
     </div>

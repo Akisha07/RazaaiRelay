@@ -34,9 +34,9 @@ function Evidence({ report }) {
   </>
 }
 
-export function ReportInbox({ field, observations, sites, requests, busy, refresh, save, open }) {
+export function ReportInbox({ archived = [], field, observations, sites, requests, busy, refresh, save, open }) {
   const proposals = field.proposals ?? []
-  const current = new Set([...new Set(observations.map(o => o.siteId))].map(id => latestObservationForSite(observations, id).id))
+  const current = new Set([...new Set(observations.filter(o => !archived.includes(o.siteId)).map(o => o.siteId))].map(id => latestObservationForSite(observations, id).id))
   const pending = o => current.has(o.id) && o.verification === 'Unverified'
   const sorted = [...observations].sort((a,b) => Number(pending(b)) - Number(pending(a)) || b.reportedAt - a.reportedAt)
   return <section className="report-inbox">
@@ -62,7 +62,7 @@ export function ReportInbox({ field, observations, sites, requests, busy, refres
         const decisions = field.events.filter(e => e.observationId === o.id && e.requestId)
         return <article className="card panel" key={o.id}>
           <div className="row section-title"><h3>{site?.name ?? o.siteId} · {site?.city}</h3>
-            <span className={pending(o) ? 'pill warning' : 'pill'}>{o.verification}{!current.has(o.id) && ' · Earlier count'}</span></div>
+            <span className={pending(o) ? 'pill warning' : 'pill'}>{o.verification}{archived.includes(o.siteId) ? ' · Archived site' : !current.has(o.id) && ' · Earlier count'}</span></div>
           <small>{o.reporterRole && o.reporterRole !== o.reportedBy && o.reporterRole + ' · '}{o.reportedBy || 'Reporter unavailable'} · {stamp(o.reportedAt)}</small>
           <Evidence report={o}/>
           {(o.verifiedBy || o.reviewedBy) && <p>{o.verification} by {o.verifiedBy || o.reviewedBy} · {o.verifiedAt && stamp(o.verifiedAt) + ' · '}{o.reason || 'No reason recorded'}</p>}

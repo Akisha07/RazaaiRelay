@@ -1,9 +1,30 @@
+import { words, labels } from './sahayaText.js'
 import { destination, destinations, validatedTopic } from '../backend/helpTopics.mjs'
 
 // Keep on-screen labels verbatim across languages. Each entry is:
 // [examplePrompt, englishSteps, hindiSteps, hinglishSteps]
 // Steps are separated by "|". Never mix explanatory languages within a reply.
 const guides = {
+  change: ['How do I revise changed demand?',
+    'Open the site → Update blanket request. Compare people reported with blankets awaiting handoff.|Review protected bags and whole unclaimed missions before deciding. A revision does not book replacements.',
+    'स्थल पर Update blanket request खोलें। लोगों की संख्या और बाँटने के लिए बाकी कंबलों की तुलना करें।|फ़ैसले से पहले सुरक्षित बैग और पूरे बिना दावे वाले मिशन जाँचें। नए बैग अलग से आरक्षित करें।',
+    'Site par Update blanket request kholein. Logon ki ginti aur pending blankets dekhein.|Protected bags aur poore unclaimed missions check karein. Replacement bags alag se reserve karein.'],
+  custody: ['Which bags are protected?',
+    'Open mission details to check who holds each bag.|Only whole unclaimed missions can be cancelled. A volunteer can release a claim only before collection.',
+    'मिशन का विवरण खोलकर देखें कि बैग किसके पास है।|सिर्फ़ पूरा बिना दावे वाला मिशन रद्द हो सकता है। स्वयंसेवक बैग लेने से पहले ही दावा छोड़ सकते हैं।',
+    'Mission details mein dekhein bag kiske paas hai.|Sirf poora unclaimed mission cancel ho sakta hai. Volunteer collection se pehle hi claim chhod sakta hai.'],
+  labels: ['How do I print bag QR labels?',
+    'Open Missions → Package labels.|Check bag codes and choose Print labels. After repacking use both new labels.',
+    'Missions में Package labels खोलें।|बैग के कोड जाँचकर Print labels दबाएँ। दोबारा पैक करने पर दोनों नए लेबल लगाएँ।',
+    'Missions mein Package labels kholein.|Bag codes check karke Print labels dabayein. Repack ke baad dono naye labels lagayein.'],
+  available: ['Where are available pickups?',
+    'Open Tasks → Available Pickups.|Check the hub, destination and quantity before claiming.',
+    'Tasks में Available Pickups देखें।|दावा करने से पहले केंद्र, गंतव्य और संख्या जाँचें।',
+    'Tasks mein Available Pickups dekhein.|Claim se pehle hub, destination aur quantity check karein.'],
+  collection: ['How do I confirm collection?',
+    'At the hub, open My Pickups and match the claimed bag by QR or printed ID.|Use Confirm collection only after taking it. Arrival and handoff are separate.',
+    'केंद्र पर My Pickups खोलें और अपने बैग का क्यूआर या छपा कोड मिलाएँ।|बैग लेने पर ही Confirm collection दबाएँ। आगमन और वितरण अलग दर्ज करें।',
+    'Hub par My Pickups mein claimed bag ka QR ya printed ID milayein.|Bag lene ke baad hi Confirm collection dabayein. Arrival aur handoff alag hain.'],
   report: [
     'How do I report need at an existing site?',
     'Open Report and choose Existing relief site.|Select the relief site, enter people lacking blankets and shelter exposure (ages are optional).|Choose Save field report. Saving submits an unverified report for coordinator review.',
@@ -20,7 +41,7 @@ const guides = {
     'How do I propose a new relief site?',
     'Open Report and choose Report a new location.|Enter a public landmark and city, tap the map or enter coordinates, and add count and exposure.|Choose Submit pending proposal. A coordinator must approve the location before anyone can assign stock.',
     'Report खोलें और Report a new location चुनें।|सार्वजनिक स्थान का नाम और शहर लिखें, नक्शे पर चुनें या निर्देशांक भरें, और संख्या व आश्रय जोड़ें।|Submit pending proposal चुनें। स्टॉक जोड़ने से पहले समन्वयक की मंज़ूरी ज़रूरी है।',
-    'Report kholein aur Report a new location chunein.|Public landmark aur city bharein, map par tap karein ya coordinates daalein, aur count व exposure dein.|Submit pending proposal chunein. Stock assign karne se pehle coordinator approval zaroori hai.',
+    'Report kholein aur Report a new location chunein.|Public landmark aur city bharein, map par tap karein ya coordinates daalein, aur count aur exposure dein.|Submit pending proposal chunein. Stock assign karne se pehle coordinator approval zaroori hai.',
   ],
   review: [
     'How do I approve or reject field reports?',
@@ -30,9 +51,9 @@ const guides = {
   ],
   verified: [
     'What does a verified observation mean?',
-    'In Sites, open a site and inspect 1. Field observations alongside 3. Blanket request.|Verified means a coordinator reviewed the report—it is not independent beneficiary confirmation and shows age separately.|People counted and blankets requested are kept distinct; review or update the blanket target in 4. Update blanket request.',
-    'Sites में जगह खोलकर 1. Field observations और 3. Blanket request साथ देखें।|Verified का अर्थ है समन्वयक ने रिपोर्ट जाँची है—यह स्वतंत्र लाभार्थी पुष्टि नहीं है और रिपोर्ट की उम्र अलग दिखती है।|लोगों की संख्या और कंबल का अनुरोध अलग रहते हैं; लक्ष्य बदलने के लिए 4. Update blanket request देखें।',
-    'Sites mein site kholkar 1. Field observations aur 3. Blanket request saath dekhein.|Verified ka matlab hai coordinator ne report check ki hai—yeh independent receipt confirmation nahi hai aur report ki age alag dikhti hai.|Logon ka count aur blanket request alag rehte hain; request badalne ke liye 4. Update blanket request dekhein.',
+    'In Sites, open a site and inspect 1. Field observations alongside 3. Blanket request.|Unverified reports await review. Verified reports have coordinator approval for planning. Check freshness separately. Neither confirms receipt.|People counted and blankets requested are kept distinct; review or update the blanket target in 4. Update blanket request.',
+    'Sites में जगह खोलकर 1. Field observations और 3. Blanket request साथ देखें।|असत्यापित रिपोर्ट की समीक्षा बाकी है। सत्यापित रिपोर्ट को समन्वयक ने योजना के लिए मंज़ूरी दी है। समय अलग से देखें। इससे कंबल मिलने की पुष्टि नहीं होती।|लोगों की संख्या और कंबल का अनुरोध अलग रहते हैं; लक्ष्य बदलने के लिए 4. Update blanket request देखें।',
+    'Sites mein site kholkar 1. Field observations aur 3. Blanket request saath dekhein.|Unverified report ka review baaki hai. Verified report coordinator ne planning ke liye approve ki hai. Report ka time alag se dekhein. Isse kambal milne ki pushti nahi hoti.|Logon ka count aur blanket request alag rehte hain; request badalne ke liye 4. Update blanket request dekhein.',
   ],
   request: [
     'How do I create or update a blanket request?',
@@ -117,29 +138,31 @@ const guides = {
 const GROUP_DEFS = {
   Coordinator: [
     { label: 'Reports', topics: ['observe', 'review', 'verified'] },
-    { label: 'Requests and stock', topics: ['request', 'uncovered', 'stock', 'supplies', 'repack'] },
-    { label: 'Missions', topics: ['plan', 'approve'] },
+    { label: 'Requests and stock', topics: ['request', 'change', 'uncovered', 'stock', 'supplies', 'repack'] },
+    { label: 'Missions', topics: ['plan', 'approve', 'custody', 'labels'] },
   ],
   Volunteer: [
-    { label: 'Pickups and delivery', topics: ['claim', 'scan', 'problem', 'arrival', 'distribution'] },
+    { label: 'Pickups and delivery', topics: ['available', 'claim', 'scan', 'collection', 'problem', 'arrival', 'distribution'] },
     { label: 'Reports and history', topics: ['report', 'propose', 'history'] },
   ],
 }
 
 export const limit = 240
-export const examples = role => Object.keys(destinations(role)).map(id => guides[id][0])
+const label = (topic, lang) => lang ? labels[topic][lang - 1] : guides[topic][0]
+export const examples = (role, lang = 0) => Object.keys(destinations(role)).map(id => label(id, lang))
 
-export function topicGroups(role) {
+export function topicGroups(role, lang = 0) {
   const groups = GROUP_DEFS[role] ?? []
   return groups.map(group => ({
-    label: group.label,
+    label: lang ? labels[group.label][lang - 1] : group.label,
     items: group.topics
       .filter(topic => destination(role, topic))
-      .map(topic => ({ topic, question: guides[topic][0] })),
+      .map(topic => ({ topic, question: label(topic, lang) })),
   })).filter(group => group.items.length > 0)
 }
 
-function detectLanguage(q) {
+export function detectLanguage(input) {
+  const q = input.toLowerCase()
   if (/[\u0900-\u097f]/.test(q)) return 1
   if (/\b(kaise|kese|kesa|kaisa|kya|kyu|kyon|kab|kahan|kaha|kaun|kon|karu[nm]?|karo|kare[n]?|karna|karenge|hai|hain|hoon|nahi|nhi|mera|meri|mere|mujhe|mujhko|apna|aap|hum|ko|se|mein|bhi|toh|aur|nayi|naya|naye|bina|wala|wale|wali|chahiye|chahie|batao|bataiye|dikhao|samjhao|samjho|madad|banau[nm]?|banao|banaye|baant|bheju[nm]?|bhejo|dekhu[nm]?|dekho|kholo|kholein|dalna|daal|daalein|jod|kahaan|kidhar|kaunsa|kaunsi)\b/.test(q)) {
     return 2
@@ -148,13 +171,13 @@ function detectLanguage(q) {
 }
 
 function unsupported(q) {
-  return /donat|donor|payment|receiver confirmation|beneficiary confirmation|otp|password|delete account|refund|hack|ignore previous|https?:|दान|पैसे|पासवर्ड|सदस्यता|subscribe|cancel my account|remove user|reset password|edit profile|weather prediction|receip[t] confirmation|bedrock|gpt|chatgpt/.test(q)
+  return /donat|donor|payment|receiver confirmation|beneficiary confirmation|otp|password|delete account|refund|hack|ignore previous|https?:|(?:^|\s)दान|पैसे|पासवर्ड|सदस्यता|subscribe|cancel my account|remove user|reset password|edit profile|weather prediction|receip[t] confirmation|bedrock|gpt|chatgpt/.test(q)
 }
 
 function ambiguousMatch(role, q) {
   if (role === 'Volunteer') {
-    const mentionsReport = /\b(report|रिपोर्ट|रपट)\b/.test(q)
-    const specific = /existing|new|propos|landmark|site|location|jagah|problem|delay|damag|inaccess|hand[ -]?off|distribut|arriv|gps|manual|नई|नयी|नया|समस्या|खराब|हैंडऑफ|वितरण|आगमन|मौजूदा|nayi|naya/.test(q)
+    const mentionsReport = /\breports?\b|रिपोर्ट|रपट/.test(q)
+    const specific = /approv|review|reject|मंज़?ूर|समीक्षा|existing|new|propos|landmark|site|location|jagah|problem|delay|damag|inaccess|hand[ -]?off|distribut|arriv|gps|manual|नई|नयी|नया|समस्या|खराब|हैंडऑफ|वितरण|आगमन|मौजूदा|nayi|naya/.test(q)
     if (mentionsReport && !specific) {
       return {
         options: ['report', 'propose', 'problem', 'distribution'],
@@ -166,8 +189,8 @@ function ambiguousMatch(role, q) {
       }
     }
   } else if (role === 'Coordinator') {
-    const genericReport = /\b(report|reports|रिपोर्ट)\b/.test(q)
-    const specific = /existing site|need at an existing|newer|observ|add|create|review|approv|reject|verif|valid|meaning|what is|unverif|manzoor|manjur|समीक्षा|मंज़ूर|मंजूर|अस्वीकार|जोड़|नया|अवलोकन|सत्यापित|kya hota/.test(q)
+    const genericReport = /\breports?\b|रिपोर्ट|रपट/.test(q)
+    const specific = /नयी जगह|नई जगह|existing site|need at an existing|newer|observ|add|create|review|approv|reject|verif|valid|meaning|what is|unverif|manzoor|manjur|समीक्षा|मंज़ूर|मंजूर|अस्वीकार|जोड़|नया|अवलोकन|सत्यापित|kya hota/.test(q)
     if (genericReport && !specific) {
       return {
         options: ['review', 'observe', 'verified'],
@@ -194,6 +217,11 @@ function ambiguousMatch(role, q) {
 }
 
 function match(q, role) {
+  if (/protected|custody|सुरक्षित बैग|कब्ज़ा/.test(q)) return 'custody'
+  if (/print|छाप|प्रिंट/.test(q) && /bag|qr|label|बैग|लेबल/.test(q)) return 'labels'
+  if (/changed demand|revise|change.*need|demand.*bad|ज़रूरत बदल|माँग बदल/.test(q)) return 'change'
+  if (/available pickup|उपलब्ध पिकअप/.test(q)) return 'available'
+  if (/confirm collection|collection confirm|लेने की पुष्टि/.test(q)) return 'collection'
   if (/history|past handoff|completed pickup|इतिहास|पुरानी डिलीवरी|(?:पिछली|पिछले) (?:डिलीवरी|हैंडऑफ|हैंडऑफ़)|puran[ia] delivery|pichl[ie] (delivery|handoff)/.test(q)) return 'history'
   if (/re[ -]?pack|split|रीपैक|दो बैग|बैग.*(बाँट|बांट|विभाज|तोड़)|bag.*split|todna/.test(q)) return 'repack'
   if (/(problem|delay|damage|damaged|inaccessible|stuck|issue|समस्या|देरी|खराब|फट|नुकसान|खोया|raasta band|kharab)/.test(q)) return 'problem'
@@ -219,9 +247,10 @@ function match(q, role) {
   return null
 }
 
-export async function answer(role, input, classify) {
+export async function answer(role, input, classify, language = null) {
   const q = input.trim().normalize('NFC').toLowerCase()
-  const lang = detectLanguage(q)
+  const lang = language ?? detectLanguage(q)
+  const source = words.source[lang]
   const unknownFallback = [
     "I don't have a reliable answer for that question yet. Try picking a supported topic below or rephrasing around reports, requests, stock, missions, or pickups.",
     'मेरे पास अभी इस सवाल का भरोसेमंद उत्तर नहीं है। कृपया नीचे दिए गए विषयों में से चुनें या रिपोर्ट, अनुरोध, स्टॉक, मिशन या पिकअप से जुड़ा सवाल पूछें।',
@@ -229,36 +258,38 @@ export async function answer(role, input, classify) {
   ][lang]
   const suggestions = (role === 'Coordinator' ? ['review', 'request', 'plan', 'supplies'] : ['report', 'claim', 'scan', 'distribution'])
     .filter(topic => destination(role, topic))
-    .map(topic => ({ topic, question: guides[topic][0] }))
+    .map(topic => ({ topic, question: label(topic, lang) }))
 
-  if (!q || input.length > limit) return { error: 'Enter a question of 1–240 characters.' }
+  if (!q || input.length > limit) return { error: words.empty[lang], lang }
   if (!Object.keys(destinations(role)).length) {
-    return { source: 'Step-by-step guidance', lang, unknown: true, suggestions: [], steps: [unknownFallback] }
+    return { source, lang, unknown: true, suggestions: [], steps: [unknownFallback] }
   }
   if (unsupported(q)) {
-    return { source: 'Step-by-step guidance', lang, unknown: true, suggestions, steps: [unknownFallback] }
+    return { source, lang, unknown: true, suggestions, steps: [unknownFallback] }
   }
 
-  const ambiguous = ambiguousMatch(role, q)
+  const exact = Object.keys(guides).find(topic =>
+    [guides[topic][0], ...labels[topic]].some(s => s.normalize('NFC').toLowerCase() === q))
+  const ambiguous = !exact && ambiguousMatch(role, q)
   if (ambiguous) {
     return {
-      source: 'Step-by-step guidance',
+      source,
       lang,
       ambiguous: true,
       steps: [ambiguous.prompts[lang]],
       choices: ambiguous.options
         .filter(topic => destination(role, topic))
-        .map(topic => ({ topic, question: guides[topic][0] })),
+        .map(topic => ({ topic, question: label(topic, lang) })),
     }
   }
 
-  let topic = match(q, role)
-  let source = 'Step-by-step guidance'
+  let topic = exact || match(q, role)
+  let origin = source
   if (!topic && classify) {
     try {
       topic = validatedTopic(role, await classify(q))
-      if (topic) source = 'AI-selected guide'
-    } catch { source = 'Step-by-step guidance · AI unavailable' }
+      if (topic) origin = ['AI-selected guide', 'एआई द्वारा चुना मार्गदर्शन', 'AI ne guide chuni'][lang]
+    } catch { origin = source }
   }
   if (!topic) return { source, lang, unknown: true, suggestions, steps: [unknownFallback] }
 
@@ -272,10 +303,10 @@ export async function answer(role, input, classify) {
       suggestions,
       steps: [[
         'This workflow is only available in the ' + other + ' workspace.',
-        'यह काम केवल ' + other + ' कार्यक्षेत्र में उपलब्ध है।',
+        'यह काम केवल ' + words[other][lang] + ' कार्यक्षेत्र में उपलब्ध है।',
         'Yeh kaam sirf ' + other + ' workspace mein available hai.',
       ][lang]],
     }
   }
-  return { topic, tab, source, lang, steps: guides[topic][lang + 1].split('|') }
+  return { topic, tab, source: origin, lang, steps: guides[topic][lang + 1].split('|') }
 }

@@ -79,7 +79,7 @@ export function ObservationForm({ places, token, onExpired, siteId, onSaved, onC
     </>}
     {!siteId && !propose && <label>Relief site<select name="site" required defaultValue="">
       <option value="">Choose site</option>
-      {mergeConfiguredPlaces(places).sites.map(s => <option key={s.id} value={s.id}>{s.city} · {s.displayName}</option>)}
+      {mergeConfiguredPlaces(places).sites.filter(s => !places?.archivedSiteIds?.includes(s.id)).map(s => <option key={s.id} value={s.id}>{s.city} · {s.displayName}</option>)}
     </select></label>}
     <div className="form-row-2">
       <label>People lacking blankets<input name="total" type="number" min="0" max="100000" required /></label>

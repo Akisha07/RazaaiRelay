@@ -97,7 +97,7 @@ test('Acceptance 1-9: verified drift reallocation, protected custody, persistent
   const f = await createDemoFixture()
 
   // Step 1: Package D4B starts assigned to Site A (Kashmere Gate, Delhi)
-  const initialPickups = await f.send('GET /pickups', undefined, undefined, 'vol-a')
+  const initialPickups = await f.send('GET /pickups', undefined, undefined, 'delhi-vol-a')
   const bagInitial = initialPickups.pickups.find(p => p.bundleId === 'demo26-bag-D4B')
   const d6aInitial = initialPickups.pickups.find(p => p.bundleId === 'demo26-bag-D6A')
   assert.equal(bagInitial.destination, 'Kashmere Gate, Delhi')
@@ -106,7 +106,7 @@ test('Acceptance 1-9: verified drift reallocation, protected custody, persistent
   assert.match(siteALabelCode, /^[A-F0-9]{8}$/)
 
   // Verify custody protection (Acceptance 4): claiming D6A blocks cancelling `initial`!
-  await f.send('POST /pickups/{taskId}/claim', { assignmentId: d6aInitial.assignmentId }, { taskId: 'demo26-pick-D6A' }, 'vol-locked')
+  await f.send('POST /pickups/{taskId}/claim', { assignmentId: d6aInitial.assignmentId }, { taskId: 'demo26-pick-D6A' }, 'delhi-vol-locked')
   const blockedCancel = await f.call('POST /missions/{missionId}/cancel', undefined, { missionId: f.initial }, 'coordinator')
   assert.equal(blockedCancel.statusCode, 409)
   assert.match(JSON.parse(blockedCancel.body).message, /claimed or collected/i)
@@ -120,13 +120,13 @@ test('Acceptance 1-9: verified drift reallocation, protected custody, persistent
   assert.equal(lockedPlan.claimed, 6)
 
   // Release uncollected D6A safely back to mission AVAILABLE so the clean mission can cancel
-  const lockedBags = (await f.send('GET /pickups', undefined, undefined, 'vol-locked')).pickups
+  const lockedBags = (await f.send('GET /pickups', undefined, undefined, 'delhi-vol-locked')).pickups
   const d6aClaimed = lockedBags.find(p => p.bundleId === 'demo26-bag-D6A')
   await f.send('POST /pickups/{taskId}/release', {
     assignmentId: d6aClaimed.assignmentId,
     claimId: d6aClaimed.claimId,
     reason: 'UNAVAILABLE',
-  }, { taskId: 'demo26-pick-D6A' }, 'vol-locked')
+  }, { taskId: 'demo26-pick-D6A' }, 'delhi-vol-locked')
 
   // Step 2: Verified field evidence reduces Site A's need (10 -> 4)
   await f.send('POST /field', {
@@ -180,7 +180,7 @@ test('Acceptance 1-9: verified drift reallocation, protected custody, persistent
 
   // Step 5 & 6: Opening the SAME physical bundle ID (#bundle=demo26-bag-D4B) shows Site B & previous Site A,
   // and Coordinator GET /missions exposes the updated active 8-char verification code
-  const postReassignPickups = await f.send('GET /pickups', undefined, undefined, 'vol-a')
+  const postReassignPickups = await f.send('GET /pickups', undefined, undefined, 'delhi-vol-a')
   const bagUpdated = postReassignPickups.pickups.find(p => p.bundleId === 'demo26-bag-D4B')
   assert.equal(bagUpdated.bundleId, 'demo26-bag-D4B')
   assert.equal(bagUpdated.blankets, 4)
@@ -196,41 +196,41 @@ test('Acceptance 1-9: verified drift reallocation, protected custody, persistent
   // Step 7: First volunteer claims; second volunteer gets 409 & sees no ownership/destination leak
   const claimA = await f.send('POST /pickups/{taskId}/claim', {
     assignmentId: bagUpdated.assignmentId,
-  }, { taskId: 'demo26-pick-D4B' }, 'vol-a')
+  }, { taskId: 'demo26-pick-D4B' }, 'delhi-vol-a')
   assert.equal(claimA.state, 'CLAIMED')
 
   const claimB = await f.call('POST /pickups/{taskId}/claim', JSON.stringify({
     assignmentId: bagUpdated.assignmentId,
-  }), { taskId: 'demo26-pick-D4B' }, 'vol-b')
+  }), { taskId: 'demo26-pick-D4B' }, 'delhi-vol-b')
   assert.equal(claimB.statusCode, 409)
 
-  const volBView = await f.send('GET /pickups', undefined, undefined, 'vol-b')
+  const volBView = await f.send('GET /pickups', undefined, undefined, 'delhi-vol-b')
   const d4bForVolB = volBView.pickups.find(p => p.bundleId === 'demo26-bag-D4B')
   assert.equal(d4bForVolB.mine, false)
   assert.equal(d4bForVolB.state, 'CLAIMED')
   assert.equal(d4bForVolB.destination, null)
   assert.equal(d4bForVolB.previousDestination, undefined)
-  assert.ok(!JSON.stringify(volBView).includes('vol-a'))
+  assert.ok(!JSON.stringify(volBView).includes('delhi-vol-a'))
 
   // Step 8: Collect, verify old label code fails, arrive & deliver with updated Site B code succeed
   await f.send('POST /pickups/{taskId}/complete', {
     bundleId: bagUpdated.bundleId, collectionMethod: 'QR_SCANNED', missionId: bagUpdated.missionId,
     assignmentId: bagUpdated.assignmentId,
     claimId: claimA.claimId,
-  }, { taskId: 'demo26-pick-D4B' }, 'vol-a')
+  }, { taskId: 'demo26-pick-D4B' }, 'delhi-vol-a')
 
   const wrongCodeDeliver = await f.call('POST /pickups/{taskId}/deliver', JSON.stringify({
     assignmentId: bagUpdated.assignmentId,
     claimId: claimA.claimId,
     labelCode: siteALabelCode,
-  }), { taskId: 'demo26-pick-D4B' }, 'vol-a')
+  }), { taskId: 'demo26-pick-D4B' }, 'delhi-vol-a')
   assert.equal(wrongCodeDeliver.statusCode, 409)
 
   const arrived = await f.send('POST /pickups/{taskId}/arrive', {
     assignmentId: bagUpdated.assignmentId,
     claimId: claimA.claimId,
     labelCode: bagUpdated.labelCode,
-  }, { taskId: 'demo26-pick-D4B' }, 'vol-a')
+  }, { taskId: 'demo26-pick-D4B' }, 'delhi-vol-a')
   assert.equal(arrived.state, 'PICKED_UP')
   assert.ok(arrived.reportedAt)
 
@@ -238,7 +238,7 @@ test('Acceptance 1-9: verified drift reallocation, protected custody, persistent
     assignmentId: bagUpdated.assignmentId,
     claimId: claimA.claimId,
     labelCode: bagUpdated.labelCode,
-  }, { taskId: 'demo26-pick-D4B' }, 'vol-a')
+  }, { taskId: 'demo26-pick-D4B' }, 'delhi-vol-a')
   assert.equal(delivered.state, 'DELIVERED')
 
   const saritaAfter = await f.request('delhi-sarita-vihar')

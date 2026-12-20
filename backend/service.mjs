@@ -139,13 +139,35 @@ function parseGroups(rawGroups) {
   return trimmed.split(/[\s,]+/).map(item => item.trim()).filter(Boolean)
 }
 
-function volunteerAssignedCity(claims, groups) {
+const VALID_CITIES = ['mumbai', 'delhi']
+const CITY_GROUP_MAP = {
+  'mumbai-volunteers': 'mumbai',
+  'volunteer-mumbai': 'mumbai',
+  'city-mumbai': 'mumbai',
+  'delhi-volunteers': 'delhi',
+  'volunteer-delhi': 'delhi',
+  'city-delhi': 'delhi',
+}
+
+function resolveVolunteerAccess(claims, groups) {
   const cities = new Set()
-  if (groups.some(g => ['mumbai-volunteers', 'volunteer-mumbai', 'city-mumbai'].includes(g))) cities.add('mumbai')
-  if (groups.some(g => ['delhi-volunteers', 'volunteer-delhi', 'city-delhi'].includes(g))) cities.add('delhi')
-  const claimCity = typeof claims?.['custom:city'] === 'string' ? claims['custom:city'].trim().toLowerCase() : ''
-  if (claimCity === 'mumbai' || claimCity === 'delhi') cities.add(claimCity)
-  return cities.size === 1 ? [...cities][0] : null
+  let invalid = false
+  for (const g of groups) {
+    if (Object.hasOwn(CITY_GROUP_MAP, g)) {
+      cities.add(CITY_GROUP_MAP[g])
+    } else if (/^(?:city|volunteer)-|-(?:volunteers?|city)$/i.test(g)) {
+      invalid = true
+    }
+  }
+  if (claims && Object.hasOwn(claims, 'custom:city')) {
+    const raw = typeof claims['custom:city'] === 'string' ? claims['custom:city'].trim().toLowerCase() : ''
+    if (VALID_CITIES.includes(raw)) cities.add(raw)
+    else if (raw) invalid = true
+  }
+  if (invalid) return { authorized: false, city: null, reason: 'Invalid city assignment on your volunteer account.' }
+  if (cities.size > 1) return { authorized: false, city: null, reason: 'Conflicting city assignments on your volunteer account.' }
+  if (cities.size === 0) return { authorized: false, city: null, reason: 'No assigned city on your volunteer account. Contact a coordinator.' }
+  return { authorized: true, city: [...cities][0], reason: null }
 }
 
 function safeDisplayClaim(claims) {
@@ -420,7 +442,8 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
     // changes cannot forge it, and a volunteer token never carries it.
     const groups = parseGroups(claims['cognito:groups'])
     const coordinator = Boolean(coordinatorGroup && groups.includes(coordinatorGroup))
-    const volunteerCity = coordinator ? null : volunteerAssignedCity(claims, groups)
+    const access = coordinator ? { authorized: true, city: null, reason: null } : resolveVolunteerAccess(claims, groups)
+    const volunteerCity = access.city
     const claimDisplayName = safeDisplayClaim(claims)
     function requireCoordinator(target = missionsTable) {
       if (!target || !coordinatorGroup) {
@@ -476,11 +499,12 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         }
         const { value, error } = jsonBody(event)
         if (error) return reply(400, { message: error })
-        if (!coordinator && volunteerCity) {
-          if (value.action === 'observe' && siteCitiesMap[value.siteId] && siteCitiesMap[value.siteId] !== volunteerCity) {
+        if (!coordinator) {
+          if (!access.authorized) return reply(403, { message: access.reason })
+          if (value.action === 'observe' && siteCitiesMap[value.siteId] !== volunteerCity) {
             return reply(403, { message: 'This site is outside your assigned city (' + volunteerCity + ').' })
           }
-          if (value.action === 'propose' && value.location?.cityId && value.location.cityId !== volunteerCity) {
+          if (value.action === 'propose' && value.location?.cityId !== volunteerCity) {
             return reply(403, { message: 'You can only propose locations in your assigned city (' + volunteerCity + ').' })
           }
         }
@@ -521,7 +545,11 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           if (task.cityId && !item) return null
           const state = checkItem(task, item)
           const mine = item.owner?.S === subject
-          if (!coordinator && volunteerCity && !mine && task.cityId !== volunteerCity) return null
+          const legacyOpenWithoutRelief = !reliefTable && !task.cityId && access.reason === 'No assigned city on your volunteer account. Contact a coordinator.'
+          if (!coordinator && !mine) {
+            if (!access.authorized && !legacyOpenWithoutRelief) return null
+            if (access.authorized && task.cityId && task.cityId !== volunteerCity) return null
+          }
           let context = {}
           let destination = null
           let missionLabel, code
@@ -555,7 +583,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             missionState: item.missionState?.S ?? null,
           }
         }))).filter(Boolean)
-        const collectionPoints = points.filter(p => (!p.cityId || (!volunteerCity || p.cityId === volunteerCity)) &&
+        const collectionPoints = points.filter(p => (coordinator || !p.cityId || (access.authorized && p.cityId === volunteerCity) || pickups.some(t => t.mine && t.pointId === p.id)) &&
           (!p.cityId || pickups.some(t => t.pointId === p.id))).map(point => ({
           ...point,
           available: pickups.filter(p => p.pointId === point.id && p.state === 'AVAILABLE' &&
@@ -569,8 +597,12 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
       if (event.routeKey === 'POST /pickups/{taskId}/claim') {
         const task = tasks.find(t => t.taskId === event.pathParameters?.taskId)
         if (!task) return reply(404, { message: 'Unknown pickup task.' })
-        if (!coordinator && volunteerCity && task.cityId !== volunteerCity) {
-          return reply(403, { message: 'This pickup is outside your assigned city (' + volunteerCity + ').' })
+        const legacyOpenWithoutRelief = !reliefTable && !task.cityId && access.reason === 'No assigned city on your volunteer account. Contact a coordinator.'
+        if (!coordinator && !legacyOpenWithoutRelief) {
+          if (!access.authorized) return reply(403, { message: access.reason })
+          if (task.cityId && task.cityId !== volunteerCity) {
+            return reply(403, { message: 'This pickup is outside your assigned city (' + volunteerCity + ').' })
+          }
         }
 
         const parsed = pickupBody(event, 'claim')
@@ -964,11 +996,13 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         // Approval is idempotent and never a state transition backwards: an
         // approved mission stays approved and cannot be revoked here.
         if (state === 'APPROVED') return reply(200, { ...(await loadMission(missionItem)), replay: true })
+        let fieldGuardCheck = null
         if (link && reliefTable) {
-          const latestReport = await field.latest(link.siteId)
-          if (latestReport && !latestReport.verified) {
+          const guard = await field.approvalGuard(link.siteId)
+          if (guard.blocked) {
             return reply(409, { message: 'Latest field report for this relief site is unverified. Verify or reject it in Field reports before approving this mission.' })
           }
+          fieldGuardCheck = guard.check
         }
 
         const rows = await Promise.all(missionTaskList(missionItem).map(readBundle))
@@ -988,6 +1022,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         try {
           await db.transactWriteItems({
             TransactItems: [
+              ...(fieldGuardCheck ? [fieldGuardCheck] : []),
               ...(link ? [field.activity(link.siteId, subject, 'Approved mission · ' + link.missionCoverageQuantity + ' blankets', { missionId })] : []),
               {
                 Update: {
@@ -1023,8 +1058,8 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             ],
           })
         } catch (error) {
-          if (conditionalConflict(error)) {
-            return reply(409, { message: 'Mission changed while approving. Refresh and review.' })
+          if (missionConflict(error)) {
+            return reply(409, { message: 'Mission or field evidence changed while approving. Refresh and review.' })
           }
           throw error
         }

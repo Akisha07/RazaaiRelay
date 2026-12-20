@@ -57,7 +57,7 @@ for (const [need, amounts, allocation, remaining] of [[18,[20],[18],2], [50,[30]
     assert.equal(eligibleBundles(rows).reduce((n,b) => n + b.blankets,0), remaining)
     assert.equal((await f.request()).requestedQuantity, need)
     assert.equal((await f.coverage()).unallocated, need - plan.total)
-    const { pickups } = await f.send('GET /pickups', undefined, undefined, 'carrier')
+    const { pickups } = await f.send('GET /pickups', undefined, undefined, 'mumbai-carrier')
     assert.equal(pickups.filter(t => f.points.includes(t.pointId) && t.assignmentId).length, chosen.length)
     if (plan.parent) assert.ok(!pickups.some(t => t.bundleId === plan.parent.bundleId))
   })
@@ -67,7 +67,7 @@ test('competing repacks serialize and invalid or unauthorized splits leave inven
   const f = await setup(18,[20])
   const [parent] = await f.stock()
   const body = parts(parent,18)
-  await assert.rejects(f.split(body, 'carrier'), /403/)
+  await assert.rejects(f.split(body, 'mumbai-carrier'), /403/)
   for (const bags of [[19,2], [17,2], [0,20], [18.5,1.5], [20], [-1,21]]) {
     await assert.rejects(f.split({ ...body,bags }), /400/)
   }
@@ -97,10 +97,10 @@ test('no split of draft, approved, claimed, collected or delivered stock and ful
   await locked(tasks[0])
   await f.send('POST /missions/{missionId}/approve', undefined, { missionId })
   await locked(tasks[0])
-  const { pickups } = await f.send('GET /pickups', undefined, undefined, 'carrier')
+  const { pickups } = await f.send('GET /pickups', undefined, undefined, 'mumbai-carrier')
   for (const task of tasks) {
     const { assignmentId, labelCode } = pickups.find(t => t.taskId === task.taskId)
-    const act = (action, body) => f.send('POST /pickups/{taskId}/' + action, body, { taskId: task.taskId }, 'carrier')
+    const act = (action, body) => f.send('POST /pickups/{taskId}/' + action, body, { taskId: task.taskId }, 'mumbai-carrier')
     const { claimId } = await act('claim', { assignmentId })
     const ids = { missionId, assignmentId, claimId }
     await locked(task)
@@ -138,14 +138,14 @@ test('exact whole bag matches are preferred even beyond the first twelve options
 
 test('released seeded QR is retired without losing the cancelled mission or reusing its generation', async () => {
   const f = await createDemoFixture()
-  const list = () => f.send('GET /pickups', undefined, undefined, 'carrier')
+  const list = () => f.send('GET /pickups', undefined, undefined, 'delhi-carrier')
   const before = (await list()).pickups.find(t => t.bundleId === 'demo26-bag-D6A')
   await f.send('POST /missions/{missionId}/cancel', undefined, { missionId: f.initial })
   const split = await f.send('POST /repack', parts(before,4))
   const offers = await list()
   assert.ok(offers.retiredBundleIds.includes(before.bundleId))
   await assert.rejects(f.send('POST /pickups/{taskId}/claim', { assignmentId: before.assignmentId },
-    { taskId: before.taskId }, 'carrier'), /404|409/)
+    { taskId: before.taskId }, 'delhi-carrier'), /404|409/)
   const data = await f.send('GET /missions')
   assert.equal(data.missions.find(m => m.missionId === f.initial).state, 'CANCELLED')
   const [first] = split.bundleIds.map(id => data.options.find(o => o.bundleId === id))
@@ -154,7 +154,7 @@ test('released seeded QR is retired without losing the cancelled mission or reus
   const task = (await list()).pickups.find(t => t.taskId === first.taskId)
   assert.ok(task.assignmentId && task.assignmentId !== before.assignmentId)
   await assert.rejects(f.send('POST /pickups/{taskId}/claim', { assignmentId: before.assignmentId },
-    { taskId: task.taskId }, 'carrier'), /409/)
+    { taskId: task.taskId }, 'delhi-carrier'), /409/)
 })
 
 test('15 blankets repack into 7 + 5 + 3 physically distinct packages and reject double splits', async () => {
@@ -191,4 +191,59 @@ test('draft mission approval blocks while latest field report is unverified and 
   const approved = await f.send('POST /missions/{missionId}/approve', undefined, { missionId: draft.missionId })
   assert.equal(approved.state, 'APPROVED')
   assert.equal(req.requestedQuantity, 10)
+})
+
+test('P1 mission approval concurrency race rejects when unverified observe commits mid-transaction and preserves post-approve reports', async () => {
+  const { createHandler } = await import('../backend/service.mjs')
+  const { createFakeDb } = await import('./fakeDynamo.mjs')
+  const { regionalTasks } = await import('../backend/places.mjs')
+  const [bag] = regionalTasks.filter(t => t.cityId === 'delhi')
+  const { seedItem } = await import('../backend/catalog.mjs')
+  const db = createFakeDb()
+  db.createTable('bundles', 'bundleId')
+  db.createTable('missions', 'missionId')
+  db.createTable('relief', 'PK', 'SK')
+  await db.putItem({ TableName: 'bundles', Item: { ...seedItem(bag), cityId: { S: bag.cityId }, code: { S: bag.code }, demo: { BOOL: true } } })
+  const run = (sub, groups, routeKey, body, pathParameters) => createHandler(db, 'bundles', 'c', 'missions', 'coordinators', 'relief')({
+    routeKey, pathParameters,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    requestContext: { authorizer: { jwt: { claims: { token_use: 'access', client_id: 'c', sub, 'cognito:groups': groups } } } },
+  })
+  const reqRes = JSON.parse((await run('coord', '[coordinators]', 'POST /requests', { siteId: 'delhi-chandni-chowk', requestedQuantity: 6, clientRequestId: 'r1' })).body)
+  const draftRes = JSON.parse((await run('coord', '[coordinators]', 'POST /missions', { siteId: 'delhi-chandni-chowk', requestId: reqRes.request.requestId, expectedRequestVersion: 1, taskIds: [bag.taskId] })).body)
+
+  // Order 1: verified report (or no report) read -> concurrent unverified observe commits BEFORE approve transactWriteItems -> 409!
+  const origTx = db.transactWriteItems.bind(db)
+  let raced = false
+  db.transactWriteItems = async tx => {
+    if (!raced && tx.TransactItems.some(w => w.Update?.TableName === 'missions')) {
+      raced = true
+      db.transactWriteItems = origTx
+      const obsRes = await run('delhi-v', '[delhi-volunteers]', 'POST /field', {
+        action: 'observe', siteId: 'delhi-chandni-chowk', peopleLacking: 6, exposure: 'Outdoors',
+        ageBands: { unknown: true }, notes: 'Raced report', clientRequestId: 'obs-race',
+      })
+      assert.equal(obsRes.statusCode, 200)
+    }
+    return origTx(tx)
+  }
+  const racedApprove = await run('coord', '[coordinators]', 'POST /missions/{missionId}/approve', undefined, { missionId: draftRes.missionId })
+  assert.equal(racedApprove.statusCode, 409)
+  db.transactWriteItems = origTx
+
+  // Verify the raced observation, then approve succeeds cleanly
+  const obsId = JSON.parse((await run('coord', '[coordinators]', 'GET /field')).body).observations[0].id
+  await run('coord', '[coordinators]', 'POST /field', { action: 'verify', siteId: 'delhi-chandni-chowk', observationId: obsId, clientRequestId: 'v-race' })
+  const okApprove = await run('coord', '[coordinators]', 'POST /missions/{missionId}/approve', undefined, { missionId: draftRes.missionId })
+  assert.equal(okApprove.statusCode, 200)
+  assert.equal(JSON.parse(okApprove.body).state, 'APPROVED')
+
+  // Order 2: approve committed FIRST -> subsequent unverified report never invalidates approved mission or idempotent replay
+  assert.equal((await run('delhi-v', '[delhi-volunteers]', 'POST /field', {
+    action: 'observe', siteId: 'delhi-chandni-chowk', peopleLacking: 9, exposure: 'Outdoors',
+    ageBands: { unknown: true }, notes: 'Post-approve report', clientRequestId: 'obs-post',
+  })).statusCode, 200)
+  const replayApprove = await run('coord', '[coordinators]', 'POST /missions/{missionId}/approve', undefined, { missionId: draftRes.missionId })
+  assert.equal(replayApprove.statusCode, 200)
+  assert.equal(JSON.parse(replayApprove.body).state, 'APPROVED')
 })

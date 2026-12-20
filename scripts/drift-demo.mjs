@@ -33,8 +33,10 @@ const server = await createServer({
         const route = item ? '/' + resource + '/{' + key + '}/' + action : url.pathname
         let body = ''
         for await (const chunk of req) body += chunk
+        const sub = legacy && token === 'Bearer volunteer' ? 'legacyVolunteer' : token.slice(7)
+        const groups = token === 'Bearer volunteer' && !legacy ? '[mumbai-volunteers]' : undefined
         const result = await call(req.method + ' ' + route, body, { [key]: item },
-          legacy && token === 'Bearer volunteer' ? 'legacyVolunteer' : token.slice(7), Object.fromEntries(url.searchParams))
+          sub, Object.fromEntries(url.searchParams), groups)
         res.writeHead(result.statusCode, result.headers).end(result.body)
       })
     },

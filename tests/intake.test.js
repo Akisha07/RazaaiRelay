@@ -25,12 +25,12 @@ test('Mumbai field intake, independent demand, approval, custody and precise GPS
   const taskId = options.find(t => t.bundleId === bundleIds[0]).taskId
   const { requestId, version } = await f.request(siteId)
   const missionId = await f.open({ siteId, requestId, expectedRequestVersion: version, taskIds: [taskId] })
-  const pickups = await f.send('GET /pickups', undefined, undefined, 'carrier')
+  const pickups = await f.send('GET /pickups', undefined, undefined, 'mumbai-carrier')
   const task = pickups.pickups.find(t => t.taskId === taskId)
   assert.equal(task.missionId, missionId)
   const site = getReliefSite(siteId, pickups.places.sites)
   assert.equal(new URL(directionsUrl(site)).searchParams.get('destination'), '19.041913,72.840629')
-  const act = (action, body) => f.send('POST /pickups/{taskId}/' + action, body, { taskId }, 'carrier')
+  const act = (action, body) => f.send('POST /pickups/{taskId}/' + action, body, { taskId }, 'mumbai-carrier')
   const { assignmentId, labelCode } = task
   const { claimId } = await act('claim', { assignmentId })
   const ids = { assignmentId, missionId, claimId }
@@ -50,13 +50,13 @@ test('Mumbai field intake, independent demand, approval, custody and precise GPS
 test('field catalog rejects unauthorized changes, races, invalid sizes and pins', async () => {
   const f = await createDemoFixture()
   const item = place('point')
-  await assert.rejects(f.send('POST /places', item, undefined, 'volunteer'), /403/)
+  await assert.rejects(f.send('POST /places', item, undefined, 'mumbai-volunteer'), /403/)
   await assert.rejects(f.send('POST /places', { ...item, latitude: 91 }), /400/)
   const result = await Promise.allSettled([f.send('POST /places', item), f.send('POST /places', place('point'))])
   assert.equal(result.filter(r => r.value).length, 1)
   const pointId = result.find(r => r.value).value.placeId
   const stock = { pointId, bags: [2], clientRequestId: randomUUID() }
-  await assert.rejects(f.send('POST /stock', stock, undefined, 'volunteer'), /403/)
+  await assert.rejects(f.send('POST /stock', stock, undefined, 'mumbai-volunteer'), /403/)
   for (const bags of [[1.5], [], [-2], [0]]) await assert.rejects(f.send('POST /stock', { ...stock, bags }), /400/)
   const { placeId: siteId } = await f.send('POST /places', place('site'))
   await f.send('POST /requests', { siteId, requestedQuantity: 40, clientRequestId: randomUUID() })

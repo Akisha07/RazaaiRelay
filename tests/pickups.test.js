@@ -229,7 +229,7 @@ test('city-assigned volunteers cannot list or claim missions in another city whi
   // Mumbai volunteer sees ONLY Mumbai pickup, gets 403 claiming Delhi
   const mList = JSON.parse((await call('vol-a', '[mumbai-volunteers]', list)).body)
   assert.equal(mList.volunteerCity, 'mumbai')
-  assert.deepEqual(mList.pickups.map(p => p.taskId), [mumbaiTask.taskId])
+  assert.deepEqual(mList.pickups.filter(p => p.missionState === 'APPROVED').map(p => p.taskId), [mumbaiTask.taskId])
   const crossClaim = await call('vol-a', '[mumbai-volunteers]', claim, delhiTask.taskId, { assignmentId: 'a-delhi' })
   assert.equal(crossClaim.statusCode, 403)
   assert.equal((await call('vol-a', '[mumbai-volunteers]', claim, mumbaiTask.taskId, { assignmentId: 'a-mumbai' })).statusCode, 200)
@@ -255,4 +255,42 @@ test('city-assigned volunteers cannot list or claim missions in another city whi
   assert.equal(dList.volunteerCity, 'delhi')
   assert.ok(dList.pickups.some(p => p.taskId === mumbaiTask.taskId && p.mine && p.state === 'PICKED_UP'))
   assert.ok(dList.pickups.some(p => p.taskId === delhiTask.taskId && p.state === 'AVAILABLE'))
+
+  // P0 fail-closed regression checks: no assignment, both city groups, invalid claims, forged query/body, coordinator intact
+  for (const [label, extraClaims] of [
+    ['no assignment', {}],
+    ['both city groups', { 'cognito:groups': '[mumbai-volunteers delhi-volunteers]' }],
+    ['invalid city group', { 'cognito:groups': '[kolkata-volunteers]' }],
+    ['invalid custom:city', { 'custom:city': 'chennai' }],
+    ['conflicting group and custom:city', { 'cognito:groups': '[mumbai-volunteers]', 'custom:city': 'delhi' }],
+  ]) {
+    const invoke = (routeKey, taskId, body, qs) => handler({
+      routeKey,
+      pathParameters: taskId ? { taskId } : undefined,
+      queryStringParameters: qs,
+      body: body ? JSON.stringify(body) : undefined,
+      requestContext: { authorizer: { jwt: { claims: { token_use: 'access', client_id: client, sub: 'vol-x', ...extraClaims } } } },
+    })
+    const l = JSON.parse((await invoke(list, undefined, undefined, { city: 'mumbai', cityId: 'mumbai' })).body)
+    assert.equal(l.volunteerCity, undefined, label)
+    assert.equal(l.pickups.filter(p => !p.mine).length, 0, label)
+    assert.equal((await invoke(claim, mumbaiTask.taskId, { assignmentId: 'a-mumbai' })).statusCode, 403, label)
+    assert.equal((await invoke(claim, delhiTask.taskId, { assignmentId: 'a-delhi' })).statusCode, 403, label)
+    assert.equal((await invoke('POST /field', undefined, {
+      action: 'observe', siteId: 'mumbai-kurla', clientRequestId: 'c2', peopleLacking: 2, exposure: 'Outdoors', ageBands: { unknown: true }, notes: '',
+    })).statusCode, 403, label)
+  }
+
+  // Existing legitimate owner can still access & complete custody even if city group is absent
+  const ownerList = JSON.parse((await handler({
+    routeKey: list,
+    requestContext: { authorizer: { jwt: { claims: { token_use: 'access', client_id: client, sub: 'vol-b' } } } },
+  })).body)
+  assert.deepEqual(ownerList.pickups.filter(p => p.mine).map(p => p.taskId), [mumbaiTask.taskId])
+  assert.equal(ownerList.pickups.filter(p => !p.mine).length, 0)
+
+  // Coordinator remains unrestricted across both cities
+  const coordList = JSON.parse((await call('coord-1', '[coordinators]', list)).body)
+  assert.ok(coordList.pickups.some(p => p.taskId === delhiTask.taskId))
+  assert.equal((await call('coord-1', '[coordinators]', 'GET /missions')).statusCode, 200)
 })

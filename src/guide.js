@@ -14,9 +14,9 @@ const guides = {
     'मिशन का विवरण खोलकर देखें कि बैग किसके पास है।|सिर्फ़ पूरा बिना दावे वाला मिशन रद्द हो सकता है। स्वयंसेवक बैग लेने से पहले ही दावा छोड़ सकते हैं।',
     'Mission details mein dekhein bag kiske paas hai.|Sirf poora unclaimed mission cancel ho sakta hai. Volunteer collection se pehle hi claim chhod sakta hai.'],
   labels: ['How do I print bag QR labels?',
-    'Open Missions → Package labels.|Check bag codes and choose Print labels. After repacking use both new labels.',
-    'Missions में Package labels खोलें।|बैग के कोड जाँचकर Print labels दबाएँ। दोबारा पैक करने पर दोनों नए लेबल लगाएँ।',
-    'Missions mein Package labels kholein.|Bag codes check karke Print labels dabayein. Repack ke baad dono naye labels lagayein.'],
+    'Open Missions → Package labels.|Check bag codes and choose Print labels. After repacking, attach the matching new label to each new physical package.',
+    'Missions में Package labels खोलें।|बैग के कोड जाँचकर Print labels दबाएँ। दोबारा पैक करने पर हर नए भौतिक बैग पर उसका अलग नया लेबल लगाएँ।',
+    'Missions mein Package labels kholein.|Bag codes check karke Print labels dabayein. Repack ke baad har naye physical bag par uska alag naya label lagayein.'],
   available: ['Where are available pickups?',
     'Open Tasks → Available Pickups.|Check the hub, destination and quantity before claiming.',
     'Tasks में Available Pickups देखें।|दावा करने से पहले केंद्र, गंतव्य और संख्या जाँचें।',
@@ -75,9 +75,9 @@ const guides = {
   ],
   repack: [
     'How do I split or repack a free bag?',
-    'Open the site in Sites and go to 6. Plan a mission, then enter Blankets to allocate.|If a split is suggested, choose Review repack and confirm only after preparing both bags physically at the hub.|Confirm repack permanently retires the old QR and creates two new free bags you reserve separately.',
-    'Sites में जगह खोलकर 6. Plan a mission पर जाएँ और Blankets to allocate भरें।|बँटवारा दिखे तो Review repack चुनें और केंद्र पर दोनों बैग तैयार करने के बाद ही पुष्टि करें।|Confirm repack से पुराना QR बंद हो जाता है और दो नए खाली बैग बनते हैं जिन्हें आप अलग से आरक्षित करते हैं।',
-    'Sites mein site kholkar 6. Plan a mission par jaayein aur Blankets to allocate bharein.|Split dikhe toh Review repack chunein aur hub par dono bags banane ke baad hi confirm karein.|Confirm repack se purana QR retire ho jaata hai aur do naye free bags bante hain jinhe alag reserve karna hota hai.',
+    'Open the site in Sites and go to 6. Plan a mission, then enter Blankets to allocate.|Choose Repack available package to split an unassigned bag into 2–10 whole packages after dividing the blankets physically at the hub.|Confirming retires the original QR and creates separate unassigned packages. Print a separate QR label for each new package before reserving them.',
+    'Sites में जगह खोलकर 6. Plan a mission पर जाएँ और Blankets to allocate भरें।|खाली बैग को 2–10 नए पैकेटों में बाँटने के लिए Repack available package चुनें और केंद्र पर भौतिक रूप से अलग पैक करें।|पुष्टि करने पर पुराना QR बंद हो जाता है और हर नए बैग का अलग QR बनता है। हर नए पैकेट का अलग QR लेबल प्रिंट करें।',
+    'Sites mein site kholkar 6. Plan a mission par jaayein aur Blankets to allocate bharein.|Unassigned bag ko 2–10 naye packages mein baantne ke liye Repack available package chunein aur hub par physically alag pack karein.|Confirm karne par purana QR retire hota hai aur har naye bag ke liye alag QR label print karke reserve karein.',
   ],
   plan: [
     'How do I plan a delivery mission?',
@@ -174,7 +174,30 @@ function unsupported(q) {
   return /donat|donor|payment|receiver confirmation|beneficiary confirmation|otp|password|delete account|refund|hack|ignore previous|https?:|(?:^|\s)दान|पैसे|पासवर्ड|सदस्यता|subscribe|cancel my account|remove user|reset password|edit profile|weather prediction|receip[t] confirmation|bedrock|gpt|chatgpt/.test(q)
 }
 
-function ambiguousMatch(role, q) {
+function ambiguousMatch(role, q, fromVoice = false) {
+  if (fromVoice && /^(qr|क्यूआर|q\.?r\.?)$/.test(q)) {
+    const options = role === 'Volunteer' ? ['scan', 'arrival'] : ['labels', 'repack']
+    return {
+      options,
+      prompts: [
+        'Which QR step are you looking for?',
+        'आप क्यूआर से जुड़ा कौन-सा काम जानना चाहते हैं?',
+        'Aap QR se juda kaun-sa kaam poochh rahe hain?',
+      ],
+    }
+  }
+  if (fromVoice && /^(gps|जीपीएस)$/.test(q)) {
+    if (role === 'Volunteer') {
+      return {
+        options: ['arrival', 'problem'],
+        prompts: [
+          'Do you want steps for GPS arrival or reporting a problem?',
+          'क्या आप जीपीएस आगमन दर्ज करना चाहते हैं या समस्या की सूचना देना चाहते हैं?',
+          'Kya aap GPS arrival darj karna chahte hain ya problem report karna chahte hain?',
+        ],
+      }
+    }
+  }
   if (role === 'Volunteer') {
     const mentionsReport = /\breports?\b|रिपोर्ट|रपट/.test(q)
     const specific = /approv|review|reject|मंज़?ूर|समीक्षा|existing|new|propos|landmark|site|location|jagah|problem|delay|damag|inaccess|hand[ -]?off|distribut|arriv|gps|manual|नई|नयी|नया|समस्या|खराब|हैंडऑफ|वितरण|आगमन|मौजूदा|nayi|naya/.test(q)
@@ -214,6 +237,10 @@ function ambiguousMatch(role, q) {
     }
   }
   return null
+}
+
+function partialDistributionQuestion(q) {
+  return /partial\b|\bhalf\b|only (?:some|part|\d+)|few(?:er)? blanket|left ?over|unused|unopened|remaining blanket|return (?:blanket|unused|leftover|bag|stock)|आध[ेा]|कुछ कंबल|कम कंबल|बच[ेी] (?:कंबल|हुए)|कंबल वापस|बाकी कंबल|aadhe|kuch kambal|kam kambal|bach gaye|kambal wapas|bache hue/.test(q)
 }
 
 function match(q, role) {
@@ -264,9 +291,18 @@ export async function answer(role, input, classify, language = null, { fromVoice
     .filter(topic => destination(role, topic))
     .map(topic => ({ topic, question: label(topic, lang) }))
 
+  const partialHandoffFallback = [
+    'RazaaiRelay only supports reporting a completed handoff when all blankets in the physical package are distributed. Partial handoffs and unused-stock returns are not implemented—if fewer blankets were distributed or unused blankets remain, keep custody secure and contact your coordinator.',
+    'रज़ाईरीले में केवल पूरे भौतिक बैग के सभी कंबल बाँटने पर ही पूर्ण हैंडऑफ़ दर्ज होता है। आंशिक वितरण या बचे हुए कंबल वापस करने की सुविधा उपलब्ध नहीं है—यदि कम कंबल बँटे हैं या कंबल बचे हैं, तो बैग सुरक्षित रखें और अपने कोऑर्डिनेटर से संपर्क करें।',
+    'RazaaiRelay mein sirf poore physical bag ke saare blankets baantne par hi handoff record hota hai. Partial handoff ya bache hue blankets return karne ki suvidha abhi nahi hai—agar kam blankets baante hain ya kuch bache hain, toh bag surakshit rakhein aur apne coordinator se sampark karein.',
+  ][lang]
+
   if (!q || input.length > limit) return { error: words.empty[lang], lang }
   if (!Object.keys(destinations(role)).length) {
     return { source, lang, unknown: true, suggestions: [], steps: [unknownFallback] }
+  }
+  if (partialDistributionQuestion(q)) {
+    return { source, lang, unknown: true, suggestions, steps: [partialHandoffFallback] }
   }
   if (unsupported(q)) {
     return { source, lang, unknown: true, suggestions, steps: [unknownFallback] }
@@ -274,7 +310,7 @@ export async function answer(role, input, classify, language = null, { fromVoice
 
   const exact = Object.keys(guides).find(topic =>
     [guides[topic][0], ...labels[topic]].some(s => s.normalize('NFC').toLowerCase() === q))
-  const ambiguous = !exact && ambiguousMatch(role, q)
+  const ambiguous = !exact && ambiguousMatch(role, q, fromVoice)
   if (ambiguous) {
     return {
       source,

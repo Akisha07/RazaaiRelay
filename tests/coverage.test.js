@@ -20,6 +20,7 @@ async function fixture(quantity = 40) {
   async function call(routeKey, body, pathParameters, sub = 'coord') {
     const claims = { sub, client_id: 'client', token_use: 'access' }
     if (sub === 'coord') claims['cognito:groups'] = '[coordinators]'
+    else if (sub === 'alice' || sub === 'bob') claims['cognito:groups'] = '[delhi-volunteers]'
     const response = await run({
       routeKey, pathParameters, body: JSON.stringify(body),
       requestContext: { authorizer: { jwt: { claims } } },

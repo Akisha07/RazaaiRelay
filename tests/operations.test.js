@@ -412,7 +412,7 @@ test('deriveAwsFourStateLedger reflects real handler missions and zero-stock -> 
     pathParameters,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     requestContext: { authorizer: { jwt: { claims: {
-      sub: 'vol-1', client_id: 'client', token_use: 'access',
+      sub: 'vol-1', client_id: 'client', token_use: 'access', 'cognito:groups': '[delhi-volunteers]',
     } } } },
   })
 

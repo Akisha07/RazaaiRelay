@@ -409,7 +409,11 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
       if (children.some(b => !b || b.state !== 'AVAILABLE' || b.missionState)) {
         return { message: 'Repack recorded. Review the latest labels in Supplies before reserving.' }
       }
-      return { children, message: 'Original QR retired. Print both labels and attach them before creating the draft.' }
+      const word = { 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five', 6: 'Six', 7: 'Seven', 8: 'Eight', 9: 'Nine', 10: 'Ten' }[children.length] || String(children.length)
+      return {
+        children,
+        message: `${word} new physical packages created. Retire the original label, physically repack the blankets, and print a separate QR label for each new package.`,
+      }
     } catch (error) {
       if (error.status === 401) return session.onExpired(401)
       await syncLiveAws()

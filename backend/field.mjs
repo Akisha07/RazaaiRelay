@@ -298,5 +298,41 @@ export function fieldStore(db, table, requests, cancellation, isConflict, getSit
     const heads = await Promise.all(ids.map(site => read(key(site, 'FIELD#HEAD'))))
     return ids.filter((_, i) => heads[i]?.archived?.BOOL)
   }
-  return { list, save, activity, latest, archivedIds }
+  async function approvalGuard(site) {
+    const Key = key(site, 'FIELD#HEAD')
+    const row = await read(Key)
+    if (!row) {
+      return {
+        blocked: false,
+        check: { ConditionCheck: { TableName: table, Key, ConditionExpression: 'attribute_not_exists(PK)' } },
+      }
+    }
+    const head = JSON.parse(row.data.S)
+    if (head.latest && !head.rejected && !head.verified) {
+      return { blocked: true }
+    }
+    return {
+      blocked: false,
+      check: row.revision?.S
+        ? {
+            ConditionCheck: {
+              TableName: table,
+              Key,
+              ConditionExpression: '#rev = :rev',
+              ExpressionAttributeNames: { '#rev': 'revision' },
+              ExpressionAttributeValues: { ':rev': row.revision },
+            },
+          }
+        : {
+            ConditionCheck: {
+              TableName: table,
+              Key,
+              ConditionExpression: '#data = :data AND attribute_not_exists(#rev)',
+              ExpressionAttributeNames: { '#data': 'data', '#rev': 'revision' },
+              ExpressionAttributeValues: { ':data': row.data },
+            },
+          },
+    }
+  }
+  return { list, save, activity, latest, archivedIds, approvalGuard }
 }

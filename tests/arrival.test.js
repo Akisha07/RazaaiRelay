@@ -5,10 +5,10 @@ import { checkArrival, evidenceView } from '../backend/arrival.mjs'
 
 async function setup() {
   const f = await createDemoFixture()
-  const read = async () => (await f.send('GET /pickups', undefined, undefined, 'alice')).pickups
+  const read = async () => (await f.send('GET /pickups', undefined, undefined, 'delhi-alice')).pickups
     .find(t => t.bundleId === 'demo26-bag-D6A')
   const { assignmentId, missionId, taskId, bundleId, labelCode } = await read()
-  const act = (name, body, user = 'alice') =>
+  const act = (name, body, user = 'delhi-alice') =>
     f.send('POST /pickups/{taskId}/' + name, body, { taskId }, user)
   const { claimId } = await act('claim', { assignmentId })
   const ids = { assignmentId, missionId, claimId }
@@ -21,7 +21,7 @@ async function setup() {
 
 test('collection binds bag, current assignment, mission, claimant and method', async () => {
   const { act, collect, read } = await setup()
-  await assert.rejects(act('complete', collect, 'bob'), /409/)
+  await assert.rejects(act('complete', collect, 'delhi-bob'), /409/)
   for (const patch of [{ bundleId: 'demo26-bag-D4B' }, { missionId: 'obsolete' },
     { assignmentId: 'old' }, { claimId: 'old' }, { collectionMethod: undefined }, { bundleId: undefined }]) {
     await assert.rejects(act('complete', { ...collect, ...patch }), /400|409/)
@@ -75,7 +75,7 @@ test('one arrival wins, receipt is private, short-lived and never authorizes del
   const events = (await f.send('GET /field')).events.filter(e => e.action === 'arrive' && e.bundleId === collect.bundleId)
   assert.equal(events.length, 1)
   assert.equal(events[0].missionId, dest.missionId)
-  assert.equal(events[0].actor, 'alice')
+  assert.equal(events[0].actor, 'delhi-alice')
   assert.equal(events[0].siteId, task.siteId)
   assert.match(events[0].receiptHash, /^[a-f0-9]{64}$/)
   assert.ok(!JSON.stringify(events).includes(arrival.receipt))

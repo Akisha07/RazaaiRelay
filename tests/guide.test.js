@@ -319,4 +319,24 @@ test('Priority 4 Hindi closed-pickup question and short voice fragments fail clo
   const partialVoiceEn = await answer(helper, 'pickup closed', undefined, 0, { fromVoice: true })
   assert.equal(partialVoiceEn.unknown, true)
   assert.match(partialVoiceEn.steps[0], /couldn't understand the full question/i)
+
+  // P1 Sahaya partial handoff never gives irreversible full-handoff steps; directs to coordinator
+  for (const [q, lang] of [
+    ['Only distributed half the blankets, what do I do with remaining blankets?', 0],
+    ['आधे कंबल बाँटे और कुछ कंबल बचे हैं, वापस कैसे करें?', 1],
+    ['Kuch kambal bach gaye, aadhe baante hain', 2],
+  ]) {
+    const partial = await answer(helper, q)
+    assert.equal(partial.unknown, true, q)
+    assert.equal(partial.tab, undefined, q)
+    assert.equal(partial.lang, lang, q)
+  }
+
+  // P1 Short mic fragments "QR" and "GPS" clarify instead of guessing one tutorial
+  const qrShortVol = await answer(helper, 'QR', undefined, 0, { fromVoice: true })
+  assert.equal(qrShortVol.ambiguous, true)
+  assert.deepEqual(qrShortVol.choices.map(c => c.topic), ['scan', 'arrival'])
+  const gpsShortVol = await answer(helper, 'GPS', undefined, 0, { fromVoice: true })
+  assert.equal(gpsShortVol.ambiguous, true)
+  assert.deepEqual(gpsShortVol.choices.map(c => c.topic), ['arrival', 'problem'])
 })

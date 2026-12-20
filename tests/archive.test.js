@@ -14,19 +14,19 @@ test('shared archive preserves sites and evidence, restricts both actions and bl
   const f = await createDemoFixture()
   const id = await site(f)
   const change = action(id,'archive')
-  const report = () => f.send('POST /field',{...action(id,'observe'),peopleLacking:1,exposure:'Outdoors',notes:'',ageBands:{unknown:true}},undefined,'volunteer')
+  const report = () => f.send('POST /field',{...action(id,'observe'),peopleLacking:1,exposure:'Outdoors',notes:'',ageBands:{unknown:true}},undefined,'mumbai-volunteer')
   await report()
-  await assert.rejects(f.send('POST /field',change,undefined,'volunteer'),/403/)
+  await assert.rejects(f.send('POST /field',change,undefined,'mumbai-volunteer'),/403/)
   await f.send('POST /field',change)
   assert.ok((await f.send('POST /field',change)).replay)
-  for(const [route,user] of [['GET /missions','coordinator'],['GET /pickups','volunteer']]){
+  for(const [route,user] of [['GET /missions','coordinator'],['GET /pickups','mumbai-volunteer']]){
     const {places} = await f.send(route,undefined,undefined,user)
     assert.deepEqual(places.archivedSiteIds,[id])
     assert.ok(places.sites.some(s=>s.id===id))
   }
   await assert.rejects(report(),/409/)
   await assert.rejects(f.send('POST /requests',request(id)),/409.*archived/)
-  await assert.rejects(f.send('POST /field',action(id,'restore'),undefined,'volunteer'),/403/)
+  await assert.rejects(f.send('POST /field',action(id,'restore'),undefined,'mumbai-volunteer'),/403/)
   await f.send('POST /field',action(id,'restore'))
   await f.send('POST /field',change)
   await f.send('POST /requests',request(id))

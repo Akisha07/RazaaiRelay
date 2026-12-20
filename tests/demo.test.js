@@ -64,18 +64,18 @@ test('new evidence, atomic revision, local rebooking, owner-only issue and hando
     const { requestId, version } = await f.request(siteId)
     await f.open({ siteId, requestId, expectedRequestVersion: version, taskIds: [task] })
   }
-  const offer = (await f.send('GET /pickups', undefined, undefined, 'alice')).pickups.find(t => t.taskId === six)
+  const offer = (await f.send('GET /pickups', undefined, undefined, 'delhi-alice')).pickups.find(t => t.taskId === six)
   assert.equal(offer.siteId, sarita)
   assert.equal(offer.latest.peopleLacking, 6)
   assert.equal(offer.latest.verified, true)
   assert.ok(offer.deliverBy && !offer.latest.notes && !offer.latest.reportedBy)
-  const act = (name, data, user = 'alice') => f.send('POST /pickups/{taskId}/' + name, data, { taskId: six }, user)
+  const act = (name, data, user = 'delhi-alice') => f.send('POST /pickups/{taskId}/' + name, data, { taskId: six }, user)
   const { assignmentId, labelCode } = offer
   const { claimId } = await act('claim', { assignmentId })
   const problem = { assignmentId, claimId, reason: 'Delayed' }
   await assert.rejects(act('problem', problem), /409/)
   await act('complete', { assignmentId, claimId, missionId: offer.missionId, bundleId: offer.bundleId, collectionMethod: 'QR_SCANNED' })
-  await assert.rejects(act('problem', problem, 'bob'), /409/)
+  await assert.rejects(act('problem', problem, 'delhi-bob'), /409/)
   await assert.rejects(act('problem', { ...problem, claimId: 'stale' }), /409/)
   await act('problem', problem)
   await assert.rejects(act('problem', problem), /409/)

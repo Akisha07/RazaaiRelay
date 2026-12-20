@@ -11,15 +11,18 @@ export async function createDemoFixture(plan = manifest()) {
   db.createTable(tables.ReliefTableName, 'PK', 'SK')
   for (const task of tasks) await db.putItem({ TableName: tables.TableName, Item: seedItem(task) })
   const handler = createHandler(db, tables.TableName, 'fixture', 'missions', 'staff', tables.ReliefTableName)
-  function call(routeKey, body, pathParameters, sub = 'coordinator', queryStringParameters) {
+  function call(routeKey, body, pathParameters, sub = 'coordinator', queryStringParameters, groups) {
     const claims = { client_id: 'fixture', token_use: 'access', sub }
     if (sub === 'coordinator') claims['cognito:groups'] = '[staff]'
+    else if (groups) claims['cognito:groups'] = groups
+    else if (sub.startsWith('mumbai')) claims['cognito:groups'] = '[mumbai-volunteers]'
+    else if (sub.startsWith('delhi')) claims['cognito:groups'] = '[delhi-volunteers]'
     return handler({ routeKey, body, pathParameters, queryStringParameters, requestContext: { authorizer: { jwt: { claims } } } })
   }
 
 
-  async function send(route, body, params, user) {
-    const res = await call(route, JSON.stringify(body), params, user)
+  async function send(route, body, params, user, groups) {
+    const res = await call(route, JSON.stringify(body), params, user, undefined, groups)
     if (res.statusCode >= 300) throw Error(route + ' ' + res.statusCode + ' ' + res.body)
     return JSON.parse(res.body)
   }
@@ -28,11 +31,23 @@ export async function createDemoFixture(plan = manifest()) {
     await send('POST /missions/{missionId}/approve', undefined, { missionId })
     return missionId
   }
-  await open({ destination: 'park', requirement: 10, taskIds: tasks.map(t => t.taskId) })
+  const parkId = await open({ destination: 'park', requirement: 10, taskIds: tasks.map(t => t.taskId) })
   const legacy = 'legacyVolunteer'
-  for (const { taskId, assignmentId } of (await send('GET /pickups', undefined, undefined, legacy)).pickups) {
-    const { claimId } = await send('POST /pickups/{taskId}/claim', { assignmentId }, { taskId }, legacy)
-    await send('POST /pickups/{taskId}/complete', { assignmentId, claimId }, { taskId }, legacy)
+  const pickedAt = new Date().toISOString()
+  for (const t of tasks) {
+    await db.putItem({
+      TableName: tables.TableName,
+      Item: {
+        ...seedItem(t),
+        state: { S: 'PICKED_UP' },
+        owner: { S: legacy },
+        missionId: { S: parkId },
+        missionState: { S: 'APPROVED' },
+        assignmentId: { S: parkId },
+        claimId: { S: 'legacy-claim-' + t.taskId },
+        pickedUpAt: { S: pickedAt },
+      },
+    })
   }
   await send('POST /requests', { siteId: 'delhi-chandni-chowk', requestedQuantity: 1, clientRequestId: 'one' })
   const adapter = {

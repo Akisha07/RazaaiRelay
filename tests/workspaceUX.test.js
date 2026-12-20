@@ -28,7 +28,9 @@ test('real handler distinguishes available, historical custody, arrival and repo
   const { pickups } = await send('GET /pickups', undefined, undefined, 'legacyVolunteer')
   const bags = pickups.filter(p => p.mine)
   assert.equal(bags.length, 3)
-  assert.equal(custodyStage(pickups.find(p => !p.mine)), 'Available')
+  assert.equal(pickups.filter(p => !p.mine).length, 0)
+  const delhiOffers = (await send('GET /pickups', undefined, undefined, 'delhi-vol')).pickups
+  assert.equal(custodyStage(delhiOffers.find(p => !p.mine && p.state === 'AVAILABLE')), 'Available')
   for (const bag of bags) {
     assert.deepEqual(missingCustody(bag), [])
     assert.equal(custodyStage(bag), 'Collected')

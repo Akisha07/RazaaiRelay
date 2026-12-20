@@ -251,6 +251,9 @@
   min-height: 36px;
   padding: 7px 10px;
   justify-content: flex-start;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .sahaya-nav-row {
@@ -348,13 +351,15 @@
 }
 
 .sahaya-languages {display:flex;gap:4px;padding:10px;flex-wrap:wrap}
-.sahaya-languages button {flex:1;padding:7px 5px;font-size:13px;min-height:36px}
-.sahaya-form .mic {padding:8px;min-width:40px}
+.sahaya-languages button {flex:1 1 auto;min-width:0;padding:7px 8px;font-size:13px;min-height:36px;white-space:nowrap}
+.sahaya-form .mic {padding:8px;min-width:40px;flex-shrink:0}
+.sahaya-form button[type='submit'] {flex-shrink:0;white-space:nowrap}
 .sahaya-form .mic[aria-pressed=true] {color:#fff;background:#a12c33}
-.speech-note {padding:6px 14px;color:#435766}
+.speech-note {padding:6px 14px;color:#435766;overflow-wrap:anywhere}
 .sahaya-body .sahaya-meta {padding:6px 0 10px}
 .sahaya-thread + button {margin:10px 0}
 @media(max-width:959px) {
-  .sahaya-panel {max-height:calc(100dvh - 90px - env(safe-area-inset-bottom,0px))}
+  .sahaya-panel {max-height:min(72dvh, calc(100dvh - 90px - env(safe-area-inset-bottom,0px)))}
+  .sahaya-form {padding:8px 10px;gap:6px}
   .sahaya-form button {padding-inline:9px}
 }

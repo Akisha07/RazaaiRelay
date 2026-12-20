@@ -520,6 +520,8 @@ tbody tr:last-child td {border-bottom:0}
   border-radius:16px;
   padding:24px;
   width:min(540px,100%);
+  max-height:calc(100dvh - 32px);
+  overflow-y:auto;
   box-shadow:0 20px 50px rgba(8,29,39,.25);
   display:grid;
   gap:12px;
@@ -541,17 +543,19 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible {o
   .brand-sub {display:none}
   .topbar .row {gap:8px}
   .brand-group {width:100%;justify-content:space-between;gap:10px}
-  .primary-tabs {width:100%;display:grid;grid-template-columns:repeat(3,1fr)}
+  .primary-tabs {width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
   .tab-btn {padding:8px 6px;font-size:13px}
   .topbar-actions {width:100%;justify-content:space-between}
   .account-dropdown {right:0;left:auto;width:min(280px,92vw)}
   .hero {padding:22px 18px}
   .panel {padding:16px}
   .site-rank-card {padding:15px}
-  .situation-grid,.city-weather-stats,.ledger-grid,.form-row-2,.volunteer-metrics,.mission-progress-grid {grid-template-columns:1fr}
+  .situation-grid,.city-weather-stats,.ledger-grid,.form-row-2,.volunteer-metrics,.mission-progress-grid,.profile-grid {grid-template-columns:1fr}
   .site-coverage-row {grid-template-columns:1fr;gap:10px}
-  .age-input-grid {grid-template-columns:1fr 1fr}
+  .age-input-grid {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .volunteer-metrics>div+div {border-left:0;border-top:1px solid var(--line);padding-top:10px}
+  .modal-card {padding:18px}
+  .pill {white-space:normal;max-width:100%;height:auto;text-align:left}
   input,select {font-size:16px}
 }
 
@@ -599,10 +603,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible {o
 .review-pair > div:last-child {background:#eaf6f3}
 .coverage-clickable {justify-items:stretch;justify-content:stretch}
 @media(max-width:480px) {
-  .tracker { grid-template-columns:repeat(4,1fr) 1.15fr; font-size:10px }
+  .tracker { grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.15fr); font-size:10px }
+  .tracker li { min-width:0; overflow-wrap:anywhere }
   .site-rank-card .coverage-bar-caption {width:100%}
   .panel input,.panel select {max-width:100%;min-width:0}
 }
+.operations, .operations > *, .pickup-card, .pickup-card > *, .leaflet-container {min-width:0;max-width:100%}
 @media(max-width:760px){
   .site-rank-cta {justify-items:stretch}
   .point-breakdown table {min-width:0}

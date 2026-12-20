@@ -20,6 +20,7 @@ export const words = {
   empty: ['Enter a question of 1–240 characters.','एक से २४० अक्षरों का सवाल लिखें।','1 se 240 aksharon ka sawaal likhein.'],
   another: ['Ask something else','कुछ और पूछें','Kuch aur poochhein'],
   copy: ['Copy question for coordinator','समन्वयक के लिए सवाल कॉपी करें','Coordinator ke liye sawaal copy karein'],
+  copyNote: ['Copying saves text to your device only — paste and send it to a coordinator yourself.','कॉपी करने से सवाल सिर्फ़ आपके फ़ोन में कॉपी होता है — इसे समन्वयक को खुद भेजें।','Copy karne se sawaal apne-aap coordinator ko nahi jaata — khud paste karke bhejein.'],
   copied: ['Copied. Share it yourself. Nothing was sent.','कॉपी हुआ। खुद साझा करें। कुछ भेजा नहीं गया।','Copy ho gaya. Khud share karein. Kuch bheja nahi gaya.'],
   failed: ['Select and copy your question manually.','सवाल चुनकर खुद कॉपी करें।','Sawaal select karke khud copy karein.'],
   mic: ['Speak a question','बोलकर सवाल लिखें','Bolkar sawaal likhein'],

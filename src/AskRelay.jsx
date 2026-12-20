@@ -82,23 +82,46 @@ export function AskRelay({ role, navigate }) {
   const [voice, setVoice] = useState('')
   const [copy, setCopy] = useState('')
   const mic = useRef(null)
+  const voiceSeq = useRef(0)
   const body = useRef(null)
   const lang = manual ?? detectLanguage(question || input)
   const t = key => words[key][lang]
   const groups = topicGroups(role, lang)
   const Recognition = recognitionAPI()
-  useEffect(() => () => mic.current?.abort(), [])
+  useEffect(() => () => {
+    voiceSeq.current += 1
+    mic.current?.abort()
+    mic.current = null
+  }, [])
   function stopVoice() {
+    voiceSeq.current += 1
     mic.current?.abort()
     mic.current = null
     setVoice('')
   }
   function speak() {
-    if (voice === 'listening') return mic.current?.stop()
-    mic.current = listen(Recognition, lang, setVoice, text => {
-      setInput(old => (old + ' ' + text).trim().slice(0, limit))
-      inputRef.current?.focus()
-    })
+    if (voice === 'listening') {
+      const active = mic.current
+      mic.current = null
+      if (active) active.stop()
+      else {
+        voiceSeq.current += 1
+        setVoice('stopped')
+      }
+      return
+    }
+    mic.current?.abort()
+    const seq = ++voiceSeq.current
+    mic.current = listen(
+      Recognition,
+      lang,
+      state => { if (voiceSeq.current === seq) setVoice(state) },
+      text => {
+        if (voiceSeq.current !== seq) return
+        setInput(old => (old + ' ' + text).trim().slice(0, limit))
+        inputRef.current?.focus()
+      },
+    )
   }
   function changeLanguage(value) {
     stopVoice()
@@ -270,9 +293,13 @@ export function AskRelay({ role, navigate }) {
                     )}
                     {reply.unknown && <>
                       <button type="button" className="secondary compact-btn" onClick={async () => {
-                        try { await navigator.clipboard.writeText(question); setCopy('copied') }
-                        catch { setCopy('failed') }
+                        try {
+                          if (!navigator.clipboard?.writeText) throw Error('unavailable')
+                          await navigator.clipboard.writeText(question)
+                          setCopy('copied')
+                        } catch { setCopy('failed') }
                       }}>{t('copy')}</button>
+                      <small>{t('copyNote')}</small>
                       {copy && <p role="status">{t(copy)}</p>}
                     </>}
                   </div>

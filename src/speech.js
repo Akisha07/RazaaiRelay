@@ -18,27 +18,33 @@ export function listen(Recognition, lang, setStatus, transcript) {
     mic.continuous = false
     mic.interimResults = false
     mic.onresult = e => {
-      const result = e.results[e.resultIndex ?? 0]
-      if (!ended && result?.isFinal && result[0]?.transcript) transcript(result[0].transcript)
+      if (ended) return
+      const result = e?.results?.[e.resultIndex ?? 0]
+      if (result?.isFinal && result[0]?.transcript) transcript(result[0].transcript)
     }
-    mic.onerror = e => finish(['not-allowed','service-not-allowed'].includes(e.error) ? 'denied' : 'speechError')
+    mic.onerror = e => finish(['not-allowed', 'service-not-allowed'].includes(e?.error) ? 'denied' : 'speechError')
     mic.onend = () => finish('stopped')
     mic.onnomatch = () => finish('speechError')
     setStatus('listening')
     mic.start()
     return {
       stop() {
-        if (!ended) {
-          try { mic.stop() } catch { finish('speechError') }
+        if (ended) return
+        // Leave listening synchronously so UI never stalls if browser delays or skips onend.
+        finish('stopped')
+        try {
+          mic.stop()
+        } catch {
+          try { mic.abort() } catch { /* Ignore already-stopped recognizer. */ }
         }
       },
       abort() {
         if (ended) return
         ended = true
-        mic.abort()
+        try { mic.abort() } catch { /* Ignore already-ended recognizer. */ }
       },
     }
   } catch (error) {
-    finish(error.name === 'NotAllowedError' ? 'denied' : 'speechError')
+    finish(error?.name === 'NotAllowedError' ? 'denied' : 'speechError')
   }
 }

@@ -109,7 +109,7 @@
 .report-inbox summary, .panel details > summary { cursor: pointer; color: #076760; font-weight: 700; padding: 10px 0; }
 .report-inbox .inline-subform, .field-entry fieldset { min-width: 0; }
 @media (max-width: 800px) {
-  .topbar .primary-tabs:has(button:nth-child(4)) { grid-template-columns: 0.8fr 1.45fr 1fr 1fr; }
+  .topbar .primary-tabs:has(button:nth-child(4)) { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr); }
   .topbar .primary-tabs:has(button:nth-child(4)) .tab-btn { white-space: normal; font-size: 12px; }
   .situation-stat, .timeline-list li { overflow-wrap: anywhere; }
 }

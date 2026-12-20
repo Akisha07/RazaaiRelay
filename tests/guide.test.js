@@ -216,3 +216,53 @@ test('speech support, final review, permission, stop and close',()=>{
   last.abort()
   assert.ok(mic.aborted)
 })
+
+test('speech stop exits listening synchronously even when onend never fires and blocks rapid Start-Stop-Start stale callbacks', () => {
+  const instances = []
+  let status = ''
+  const transcripts = []
+  class HangingMic {
+    start() { instances.push(this) }
+    stop() { this.stopCalled = true /* Intentionally omit calling onend() to simulate hung browser API */ }
+    abort() { throw Error('already ended') }
+  }
+  const first = listen(HangingMic, 1, s => { status = s }, t => transcripts.push(t))
+  assert.equal(status, 'listening')
+  first.stop()
+  assert.equal(status, 'stopped')
+  assert.equal(instances[0].stopCalled, true)
+  // Late events from the stopped instance must be ignored
+  instances[0].onresult?.({ results: [{ isFinal: true, 0: { transcript: 'late' } }] })
+  instances[0].onerror?.({ error: 'no-speech' })
+  instances[0].onend?.()
+  assert.deepEqual(transcripts, [])
+  assert.equal(status, 'stopped')
+
+  // Rapid Start -> Stop -> Start -> no-speech
+  const second = listen(HangingMic, 0, s => { status = s }, t => transcripts.push(t))
+  assert.equal(status, 'listening')
+  instances[1].onnomatch?.()
+  assert.equal(status, 'speechError')
+  second.abort() // must not throw even when mic.abort throws
+})
+
+test('Priority 3 ambiguous report prompts resolve with localized choices for Coordinator and Volunteer', async () => {
+  for (const [role, q, lang] of [
+    [staff, 'रिपोर्ट कैसे भेजें?', 1],
+    [staff, 'Report kaise bheju?', 2],
+    [staff, 'How do I submit a report?', 0],
+    [helper, 'रिपोर्ट कैसे भेजें?', 1],
+    [helper, 'Report kaise bheju?', 2],
+    [helper, 'How do I submit a report?', 0],
+  ]) {
+    const res = await answer(role, q)
+    assert.equal(res.ambiguous, true, q)
+    assert.equal(res.lang, lang, q)
+    assert.ok(res.choices.length >= 3, q)
+    const follow = await answer(role, res.choices[0].question)
+    assert.equal(follow.lang, lang, res.choices[0].question)
+    assert.ok(follow.tab)
+  }
+  assert.equal(words.copyNote.length, 3)
+  assert.match(words.copied[0], /Nothing was sent/)
+})

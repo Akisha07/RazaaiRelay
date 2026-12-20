@@ -189,3 +189,70 @@ test('legacy claims with no claim generation remain owned and read-only', async 
   }
   assert.deepEqual(await run(event('alice', list)), before)
 })
+
+import { regionalTasks } from '../backend/places.mjs'
+test('city-assigned volunteers cannot list or claim missions in another city while keeping existing owned custody', async () => {
+  const db = createFakeDb()
+  db.createTable('bundles', 'bundleId')
+  db.createTable('missions', 'missionId')
+  db.createTable('relief', 'PK', 'SK')
+  const [delhiTask] = regionalTasks.filter(t => t.cityId === 'delhi')
+  const [mumbaiTask] = regionalTasks.filter(t => t.cityId === 'mumbai')
+  for (const t of tasks) await db.putItem({ TableName: 'bundles', Item: seedItem(t) })
+  for (const t of [delhiTask, mumbaiTask]) {
+    await db.putItem({
+      TableName: 'bundles',
+      Item: {
+        ...seedItem(t),
+        cityId: { S: t.cityId }, code: { S: t.code }, demo: { BOOL: true },
+        missionId: { S: 'm-' + t.cityId }, missionState: { S: 'APPROVED' }, assignmentId: { S: 'a-' + t.cityId },
+      },
+    })
+    await db.putItem({
+      TableName: 'missions',
+      Item: {
+        missionId: { S: 'm-' + t.cityId }, state: { S: 'APPROVED' },
+        destination: { S: t.cityId === 'delhi' ? 'Kashmere Gate, Delhi' : 'Kurla, Mumbai' },
+        requirement: { N: String(t.blankets) },
+        tasks: { L: [{ M: { taskId: { S: t.taskId }, bundleId: { S: t.bundleId }, pointId: { S: t.pointId }, blankets: { N: String(t.blankets) } } }] },
+      },
+    })
+  }
+  const handler = createHandler(db, 'bundles', client, 'missions', 'coordinators', 'relief')
+  const call = (sub, group, routeKey, taskId, body) => handler({
+    routeKey,
+    pathParameters: taskId ? { taskId } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    requestContext: { authorizer: { jwt: { claims: { token_use: 'access', client_id: client, sub, 'cognito:groups': group } } } },
+  })
+
+  // Mumbai volunteer sees ONLY Mumbai pickup, gets 403 claiming Delhi
+  const mList = JSON.parse((await call('vol-a', '[mumbai-volunteers]', list)).body)
+  assert.equal(mList.volunteerCity, 'mumbai')
+  assert.deepEqual(mList.pickups.map(p => p.taskId), [mumbaiTask.taskId])
+  const crossClaim = await call('vol-a', '[mumbai-volunteers]', claim, delhiTask.taskId, { assignmentId: 'a-delhi' })
+  assert.equal(crossClaim.statusCode, 403)
+  assert.equal((await call('vol-a', '[mumbai-volunteers]', claim, mumbaiTask.taskId, { assignmentId: 'a-mumbai' })).statusCode, 200)
+
+  // Delhi volunteer cannot claim Mumbai, gets 403 proposing Mumbai site, gets 403 claiming already-owned Delhi too
+  assert.equal((await call('vol-b', '[delhi-volunteers]', claim, mumbaiTask.taskId, { assignmentId: 'a-mumbai' })).statusCode, 403)
+  const crossField = await call('vol-b', '[delhi-volunteers]', 'POST /field', undefined, {
+    action: 'observe', siteId: 'mumbai-kurla', clientRequestId: 'c1', peopleLacking: 5, exposure: 'Outdoors', ageBands: { unknown: true }, notes: '',
+  })
+  assert.equal(crossField.statusCode, 403)
+
+  // Even if vol-b previously claimed a Mumbai item before city group assignment, mine items stay visible
+  await db.putItem({
+    TableName: 'bundles',
+    Item: {
+      ...seedItem(mumbaiTask),
+      cityId: { S: 'mumbai' }, code: { S: mumbaiTask.code }, demo: { BOOL: true },
+      state: { S: 'PICKED_UP' }, owner: { S: 'vol-b' }, claimId: { S: 'c-old' }, assignmentId: { S: 'a-mumbai' },
+      missionId: { S: 'm-mumbai' }, missionState: { S: 'APPROVED' }, pickedUpAt: { S: new Date().toISOString() },
+    },
+  })
+  const dList = JSON.parse((await call('vol-b', '[delhi-volunteers]', list)).body)
+  assert.equal(dList.volunteerCity, 'delhi')
+  assert.ok(dList.pickups.some(p => p.taskId === mumbaiTask.taskId && p.mine && p.state === 'PICKED_UP'))
+  assert.ok(dList.pickups.some(p => p.taskId === delhiTask.taskId && p.state === 'AVAILABLE'))
+})

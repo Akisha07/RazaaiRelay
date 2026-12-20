@@ -364,6 +364,13 @@ test('Build C: configurable Mumbai field demo validates labels, persists safely,
   const choices = eligibleBundles(live.options, 'mumbai')
   const selectedTaskIds = [plan.config.tasks[0].taskId]
   assert.equal(validateLinkedMissionSelection(customReq, choices, selectedTaskIds).valid, true)
+  const customField = (await f.send('GET /field')).observations.find(o => o.siteId === customSiteId)
+  await f.send('POST /field', {
+    action: 'verify',
+    siteId: customSiteId,
+    clientRequestId: 'verify-custom-site-b',
+    observationId: customField.id,
+  })
   const missionId = await f.open(buildLinkedMissionPayload({ request: customReq, selectedTaskIds }))
   assert.ok(missionId)
 

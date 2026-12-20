@@ -41,6 +41,7 @@ export function Missions({
   demoState,
   liveAwsData = null,
   requests = [],
+  unverifiedSiteIds = [],
   awsBusy = false,
   awsMessage = '',
   awsMessageWarn = false,
@@ -48,6 +49,7 @@ export function Missions({
   onCancelAwsMission,
   onRefreshAws,
   onOpenSite,
+  onOpenFieldReports,
 }) {
   const isAwsMode = mode === 'aws'
   const [historical, setHistorical] = useState(false)
@@ -75,6 +77,13 @@ export function Missions({
       if (m.state === 'DRAFT') return 'Draft'
       if (m.progress.total && m.progress.delivered === m.progress.total) return 'Completed'
       return m.progress.claimed ? 'In delivery' : 'Open for volunteers'
+    }
+    function phaseClass(label) {
+      if (label === 'Open for volunteers') return 'pill danger'
+      if (label === 'In delivery') return 'pill warning'
+      if (label === 'Completed') return 'pill'
+      if (label === 'Draft') return 'pill cobalt'
+      return 'pill neutral-pill'
     }
     const statusCounts = {}
     for (const m of missions) statusCounts[phase(m)] = (statusCounts[phase(m)] || 0) + 1
@@ -141,8 +150,11 @@ export function Missions({
                 const { claimed, total, pickedUp, delivered = 0 } = mission.progress
                 const unclaimed = total - claimed
                 const assignedBlankets = mission.progress.committed
+                const siteTotalCommitted = siteRequest ? siteRequest.activeCoverageQuantity + siteRequest.deliveredQuantity : assignedBlankets
+                const awaitingVerification = Boolean(draft && mission.siteId && unverifiedSiteIds.includes(mission.siteId))
                 const canCancel = !cancelled && claimed === 0
                 const expanded = expandedMissionId === mission.missionId
+                const statusLabel = phase(mission)
 
                 return (
                   <article key={mission.missionId} className={'mission-card ' + (cancelled ? 'cancelled' : draft ? 'draft' : 'approved')}>
@@ -151,23 +163,28 @@ export function Missions({
                         <h3>{mission.destination === 'park' ? 'Park · Historical' : mission.destination}</h3>
                         <small>{!cancelled && deadline ? 'Deliver by ' + formatIstTimestamp(new Date(deadline)) : 'No deadline recorded'}</small>
                       </div>
-                      <span className={'pill' + (cancelled ? ' neutral-pill' : draft ? ' warning' : '')}>
-                        {phase(mission)}
+                      <span className={phaseClass(statusLabel)}>
+                        {statusLabel}
                       </span>
                     </div>
 
                     {mission.tasks.filter(t => t.issue).map(t => <p key={t.taskId} className="notice warning">
                       Bag {bagCode(t.bundleId)} · Reported problem · {t.issue} · {formatIstTimestamp(new Date(t.issueAt))}
                     </p>)}
+                    {awaitingVerification && (
+                      <p className="notice warning">
+                        Awaiting field report verification · Verify or reject the latest field observation before approving this draft.
+                      </p>
+                    )}
                     <p>
                       {cancelled
                         ? (mission.missionCoverageQuantity ? mission.missionCoverageQuantity + ' blankets released' : 'No bags held') + (mission.cancelledAt ? ' · Cancelled ' + formatIstTimestamp(new Date(mission.cancelledAt)) : '')
-                        : `${assignedBlankets} blankets assigned to mission · mission target · ${mission.requirement} blankets`}
+                        : <><b>This mission: {assignedBlankets} blankets</b> ({total} physical {total === 1 ? 'bag' : 'bags'}){mission.siteId && siteRequest ? ` · All missions for this relief site: ${siteTotalCommitted} blankets` : ''}</>}
                     </p>
 
                     {!draft && !cancelled && (
                       <small>
-                        Bags · {claimed - pickedUp - delivered} claimed at hubs · {pickedUp} with volunteers · {delivered} reported handed off · {unclaimed} unclaimed
+                        Bags · {claimed - pickedUp - delivered} claimed at hubs · {pickedUp} collected · {delivered} reported handed off · {unclaimed} unclaimed
                       </small>
                     )}
 
@@ -178,19 +195,19 @@ export function Missions({
                     {expanded && <>
                       <div className="explain-box mission-summary">
                         <b>Mission · {mission.missionId.replace(/^mission-/, '').slice(0,8)}</b>
-                        <p>{mission.destination} · {phase(mission)} · {mission.requirement} blankets targeted</p>
+                        <p>{mission.destination} · {statusLabel} · This mission: {assignedBlankets} blankets ({total} physical {total === 1 ? 'bag' : 'bags'})</p>
                         {mission.siteId && siteRequest &&
-                          <p>Current site request · {siteRequest.requestedQuantity} blankets across all missions</p>}
+                          <p>All missions for this relief site: {siteTotalCommitted} blankets (approved site request: {siteRequest.requestedQuantity} blankets)</p>}
                         {['created','approved','cancelled'].map(stage => mission[stage+'At'] &&
                           <small key={stage}>{stage} · {formatIstTimestamp(new Date(mission[stage+'At']))}</small>)}
-                        {!cancelled && <h4>{total} assigned {total===1?'bag':'bags'} · {assignedBlankets} blankets</h4>}
+                        {!cancelled && <h4>{total} separate physical {total===1?'bag':'bags'} · {assignedBlankets} blankets</h4>}
                         {cancelled && <p>All unclaimed bags were released. No pickups remain on this mission.</p>}
                         {mission.tasks.map(task => (
                           <div className="parcel" key={task.taskId}>
                             <div className="custody-detail">
                               <b>Bag {bagCode(task.bundleId)} · {pointArea(task.pointId)} · {task.blankets} blankets</b>
                               {!cancelled && <MissionLabel task={task} point={pointArea(task.pointId)} mission={mission} />}
-                              <small>{draft ? 'Proposed destination' : 'To'} {mission.destination} · {task.owner ? 'Volunteer assigned' : 'Unclaimed'} · Last update: {lastUpdate(task)}</small>
+                              <small>{draft ? 'Proposed destination' : 'To'} {mission.destination} · {task.owner ? (task.ownerName ? `Volunteer: ${task.ownerName}` : 'Volunteer assigned') : 'Unclaimed'} · Last update: {lastUpdate(task)}</small>
                               <ol className="custody-timeline">
                                 {buildCustodyTimeline(task, pointArea(task.pointId), mission.destination, draft).map(step => (
                                   <li key={step.key}>
@@ -205,9 +222,14 @@ export function Missions({
                         ))}
                       </div>
                     <div className="row wrap-actions">
-                      {draft && (
+                      {draft && !awaitingVerification && (
                         <button type="button" className="compact-btn" disabled={awsBusy} onClick={() => onApproveAwsMission?.(mission)}>
                           Approve mission
+                        </button>
+                      )}
+                      {draft && awaitingVerification && onOpenFieldReports && (
+                        <button type="button" className="compact-btn" onClick={() => onOpenFieldReports(mission.siteId)}>
+                          Review field report
                         </button>
                       )}
                       {canCancel && (

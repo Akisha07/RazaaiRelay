@@ -2,17 +2,22 @@ import { recentActivity } from './workspaceGuide'
 import { formatIstTimestamp } from './weather'
 import { sessionIdentity, signOut, switchAccount } from './pickupClient'
 
-export function ProfileAccount({ session }) {
+export function ProfileAccount({ session, assignedCity = null }) {
   const identity = sessionIdentity(session?.token)
   const account = identity?.account
   const readable = account && !/^[0-9a-f-]{32,}$/i.test(account) ? account : null
   const role = session?.role ?? 'Coordinator preview'
+  const cityLabel = assignedCity === 'mumbai' ? 'Mumbai' : assignedCity === 'delhi' ? 'Delhi' : 'Not assigned (shared pilot)'
   return <div className="profile-identity">
     <span aria-hidden="true">{role[0]}</span>
     <div><small>{role} · {session?.fixture ? 'Local rehearsal' : session ? 'Signed in' : 'Offline'}</small>
       <h3>{identity?.name || readable || (session?.fixture ? 'Local test session' : session ? 'Account name unavailable' : 'Offline preview')}</h3>
       {identity?.name && readable && readable !== identity.name && <p>{readable}</p>}
-      {session && !session.fixture && <p>{identity?.email || 'Email unavailable in this session'}</p>}
+      {role === 'Volunteer' && <p>Assigned city: <b>{cityLabel}</b></p>}
+      {session && !session.fixture && <>
+        <p>Email: {identity?.email || 'Not provided'}</p>
+        <p>Phone: {identity?.phone || 'Not provided'}</p>
+      </>}
     </div>
   </div>
 }

@@ -156,3 +156,39 @@ test('released seeded QR is retired without losing the cancelled mission or reus
   await assert.rejects(f.send('POST /pickups/{taskId}/claim', { assignmentId: before.assignmentId },
     { taskId: task.taskId }, 'carrier'), /409/)
 })
+
+test('15 blankets repack into 7 + 5 + 3 physically distinct packages and reject double splits', async () => {
+  const f = await setup(15, [15])
+  const [parent] = await f.stock()
+  const body = { pointId: parent.pointId, bundleId: parent.bundleId, bags: [7, 5, 3], clientRequestId: randomUUID() }
+  const res = await f.split(body)
+  assert.equal(res.bundleIds.length, 3)
+  assert.equal(new Set([parent.bundleId, ...res.bundleIds]).size, 4)
+  const active = await f.stock()
+  assert.ok(!active.some(b => b.bundleId === parent.bundleId))
+  assert.deepEqual(res.bundleIds.map(id => active.find(b => b.bundleId === id)?.blankets), [7, 5, 3])
+  assert.equal(active.reduce((sum, b) => sum + b.blankets, 0), 15)
+  await assert.rejects(f.split({ ...body, clientRequestId: randomUUID() }), /409/)
+})
+
+test('draft mission approval blocks while latest field report is unverified and unlocks after verify', async () => {
+  const f = await setup(10, [10])
+  const live = await f.read()
+  const customSite = live.places.sites.find(s => s.areaName === 'Test destination')
+  const req = await f.request(customSite.id)
+  const [bag] = await f.stock()
+  const draft = await f.draft([bag])
+  // Unverified latest observation blocks approval
+  await f.send('POST /field', {
+    action: 'observe', siteId: customSite.id, peopleLacking: 10, exposure: 'Outdoors',
+    ageBands: { unknown: true }, notes: 'Fresh count', clientRequestId: randomUUID(),
+  })
+  await assert.rejects(f.send('POST /missions/{missionId}/approve', undefined, { missionId: draft.missionId }), /409/)
+  const latest = (await f.send('GET /field')).observations.find(o => o.siteId === customSite.id && o.verification === 'Unverified')
+  await f.send('POST /field', {
+    action: 'verify', siteId: customSite.id, observationId: latest.id, reason: 'Checked', clientRequestId: randomUUID(),
+  })
+  const approved = await f.send('POST /missions/{missionId}/approve', undefined, { missionId: draft.missionId })
+  assert.equal(approved.state, 'APPROVED')
+  assert.equal(req.requestedQuantity, 10)
+})

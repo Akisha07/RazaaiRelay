@@ -86,6 +86,7 @@ export function AskRelay({ role, navigate }) {
   const [copy, setCopy] = useState('')
   const mic = useRef(null)
   const voiceSeq = useRef(0)
+  const voiceUsed = useRef(false)
   const body = useRef(null)
   const lang = manual ?? turn?.lang ?? detectLanguage(input)
   const reply = turn?.results[lang]
@@ -132,6 +133,7 @@ export function AskRelay({ role, navigate }) {
       state => { if (voiceSeq.current === seq) setVoice(state) },
       text => {
         if (voiceSeq.current !== seq) return
+        voiceUsed.current = true
         setInput(old => (old + ' ' + text).trim().slice(0, limit))
         inputRef.current?.focus()
       },
@@ -190,7 +192,9 @@ export function AskRelay({ role, navigate }) {
     setBusy(true)
     try {
       const option = !another && reply?.choices?.[Number(value.trim()) - 1]
-      const item = await turnFor(role,option?.question ?? value.trim(),option?.topic ?? selectedTopic)
+      const usedVoice = !selectedTopic && !option && voiceUsed.current
+      voiceUsed.current = false
+      const item = await turnFor(role,option?.question ?? value.trim(),option?.topic ?? selectedTopic, { fromVoice: usedVoice })
       if (!value.trim()) item.lang = lang
       append(item)
       if (!item.results[0].error) setInput('')
@@ -394,7 +398,7 @@ export function AskRelay({ role, navigate }) {
               placeholder={t('question')}
               maxLength={limit}
               value={input}
-              onChange={e => setInput(e.target.value)}
+              onChange={e => { voiceUsed.current = false; setInput(e.target.value) }}
             />
             <button type="button" className="secondary mic" disabled={!Recognition || busy} aria-pressed={recording}
               aria-label={t(recording ? 'stop' : 'mic')} onClick={speak}>

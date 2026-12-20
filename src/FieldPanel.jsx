@@ -7,9 +7,10 @@ import { fieldRequest } from './pickupClient'
 
 const labels = { band0to5: '0–5', band6to17: '6–17', band18to59: '18–59', band60plus: '60+', notRecorded: 'Not recorded' }
 
-export function ObservationForm({ places, token, onExpired, siteId, onSaved, onCancel }) {
+export function ObservationForm({ places, assignedCity = null, token, onExpired, siteId, onSaved, onCancel }) {
   const [propose, setPropose] = useState(false)
-  const [city, setCity] = useState('mumbai')
+  const [city, setCity] = useState(assignedCity || 'mumbai')
+  const effectiveCity = assignedCity || city
   const [coords, select] = useState(['', ''])
   const [unknown, setUnknown] = useState(true)
   const [message, setMessage] = useState('')
@@ -34,7 +35,7 @@ export function ObservationForm({ places, token, onExpired, siteId, onSaved, onC
     if (propose) {
       delete body.siteId
       body.action = 'propose'
-      body.location = { name: values.place.trim(), cityId: city, latitude: Number(coords[0]), longitude: Number(coords[1]) }
+      body.location = { name: values.place.trim(), cityId: effectiveCity, latitude: Number(coords[0]), longitude: Number(coords[1]) }
     }
     const problem = validateObservationDraft(body)
     if (problem) return setMessage(problem)
@@ -68,10 +69,10 @@ export function ObservationForm({ places, token, onExpired, siteId, onSaved, onC
     {propose && <>
       <p>Pending coordinator approval. Use a public meeting point, never a private address.</p>
       <label>Location name<input name="place" required maxLength={60}/></label>
-      <label>City<select value={city} onChange={e => { setCity(e.target.value); select(['', '']) }}>
+      <label>City{assignedCity ? <input readOnly value={assignedCity === 'mumbai' ? 'Mumbai' : 'Delhi'} /> : <select value={city} onChange={e => { setCity(e.target.value); select(['', '']) }}>
         <option value="mumbai">Mumbai</option><option value="delhi">Delhi</option>
-      </select></label>
-      <Pin key={city} city={city} coords={coords} select={select} color="#087069" />
+      </select>}</label>
+      <Pin key={effectiveCity} city={effectiveCity} coords={coords} select={select} color="#087069" />
       <small>Tap the map or enter coordinates.</small>
       {['Latitude', 'Longitude'].map((name,i) => <label key={name}>{name}
         <input type="number" step="any" required value={coords[i]}
@@ -79,7 +80,7 @@ export function ObservationForm({ places, token, onExpired, siteId, onSaved, onC
     </>}
     {!siteId && !propose && <label>Relief site<select name="site" required defaultValue="">
       <option value="">Choose site</option>
-      {mergeConfiguredPlaces(places).sites.filter(s => !places?.archivedSiteIds?.includes(s.id)).map(s => <option key={s.id} value={s.id}>{s.city} · {s.displayName}</option>)}
+      {mergeConfiguredPlaces(places).sites.filter(s => !places?.archivedSiteIds?.includes(s.id) && (!assignedCity || s.cityId === assignedCity)).map(s => <option key={s.id} value={s.id}>{s.city} · {s.displayName}</option>)}
     </select></label>}
     <div className="form-row-2">
       <label>People lacking blankets<input name="total" type="number" min="0" max="100000" required /></label>

@@ -299,3 +299,24 @@ test('voice waits for browser start and ignores late start and duplicate final c
   mic.onend()
   assert.equal(states.at(-1),'noMic')
 })
+
+test('Priority 4 Hindi closed-pickup question and short voice fragments fail closed honestly without unrelated pickup steps', async () => {
+  const closedQ = await answer(helper, 'अगर पिकअप की जगह बंद मिले, तो मुझे क्या करना चाहिए?')
+  assert.equal(closedQ.unknown, true)
+  assert.equal(closedQ.topic, undefined)
+  assert.equal(closedQ.tab, undefined)
+  assert.equal(closedQ.lang, 1)
+  assert.match(closedQ.steps[0], /माफ़ कीजिए/)
+
+  const barePickup = await answer(helper, 'पिकअप')
+  assert.equal(barePickup.unknown, true)
+  assert.equal(barePickup.topic, undefined)
+
+  const partialVoiceHi = await answer(helper, 'पिकअप की जगह', undefined, null, { fromVoice: true })
+  assert.equal(partialVoiceHi.unknown, true)
+  assert.match(partialVoiceHi.steps[0], /मैं पूरा सवाल समझ नहीं पाई/)
+
+  const partialVoiceEn = await answer(helper, 'pickup closed', undefined, 0, { fromVoice: true })
+  assert.equal(partialVoiceEn.unknown, true)
+  assert.match(partialVoiceEn.steps[0], /couldn't understand the full question/i)
+})

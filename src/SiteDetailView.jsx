@@ -1002,12 +1002,22 @@ export function SiteDetailView({
           </p>
         )}
 
+        {isAwsMode && latestObs?.verification === 'Unverified' && (
+          <div className="notice warning row wrap-actions" role="status">
+            <span>Awaiting field report verification. A draft may reserve bags, but mission approval is blocked until the latest field observation is verified.</span>
+            <button type="button" className="secondary compact-btn" onClick={() => jump('section-situation')}>
+              Review field report
+            </button>
+          </div>
+        )}
+
         {isAwsMode ? (
           <div className="phase1-stack">
             {siteAwsMissions.map(mission => {
               const draft = mission.state === 'DRAFT'
               const cancelled = mission.state === 'CANCELLED'
               const canCancel = !cancelled && mission.progress.claimed === 0
+              const blockedByReport = draft && latestObs?.verification === 'Unverified'
               return (
                 <div key={mission.missionId} className="supply-option-row">
                   <div>
@@ -1015,15 +1025,20 @@ export function SiteDetailView({
                     {mission.tasks.filter(t => t.deliveredAt).map(t => <small key={t.taskId}>
                       Volunteer-reported handoff · {t.blankets} blankets · {formatIstTimestamp(new Date(t.deliveredAt))}
                     </small>)}
-                    <small>{mission.progress.committed} blankets · {mission.tasks.length} pickup{mission.tasks.length === 1 ? '' : 's'}</small>
+                    <small>This mission: {mission.progress.committed} blankets · {mission.tasks.length} physical {mission.tasks.length === 1 ? 'bag' : 'bags'}</small>
                   </div>
                   <div className="row wrap-actions">
-                    <span className={'pill' + (draft ? ' warning' : cancelled ? ' neutral-pill' : '')}>
-                      {cancelled ? 'Cancelled' : draft ? 'Draft' : mission.progress.delivered === mission.progress.total ? 'Handoff reported' : 'Approved'}
+                    <span className={'pill' + (draft ? ' cobalt' : cancelled ? ' neutral-pill' : mission.progress.delivered === mission.progress.total ? '' : mission.progress.claimed ? ' warning' : ' danger')}>
+                      {cancelled ? 'Cancelled' : draft ? (blockedByReport ? 'Awaiting verification' : 'Draft') : mission.progress.delivered === mission.progress.total ? 'Completed' : mission.progress.claimed ? 'In delivery' : 'Open for volunteers'}
                     </span>
-                    {draft && (
+                    {draft && !blockedByReport && (
                       <button type="button" className="compact-btn" disabled={awsBusy} onClick={() => onApproveAwsMission?.(mission)}>
                         Approve mission
+                      </button>
+                    )}
+                    {draft && blockedByReport && (
+                      <button type="button" className="secondary compact-btn" onClick={() => jump('section-situation')}>
+                        Review field report
                       </button>
                     )}
                     {canCancel && (

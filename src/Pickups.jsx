@@ -222,7 +222,7 @@ export function Pickups({ session }) {
           className={tab === name ? '' : 'secondary'} onClick={() => setTab(name)}>{name}</button>)}
       </nav>
       <div hidden={tab !== 'Report'}>
-        <ObservationForm places={data.places} onExpired={session.onExpired} token={session.token} onSaved={() => refresh()} />
+        <ObservationForm places={data.places} assignedCity={data.volunteerCity} onExpired={session.onExpired} token={session.token} onSaved={() => refresh()} />
       </div>
       {tab === 'Profile' && <section className="card panel" aria-labelledby="vol-profile-heading">
         <div className="row section-title">
@@ -232,9 +232,10 @@ export function Pickups({ session }) {
           </div>
           <span className="pill neutral-pill">{session.fixture ? 'Local rehearsal' : 'Shared pilot team'}</span>
         </div>
-        <ProfileAccount session={session}/>
+        <ProfileAccount session={session} assignedCity={data.volunteerCity}/>
         <div className="profile-grid">
           <div><small>Workspace</small><b>{session.fixture ? 'In-memory rehearsal' : 'Shared AWS workspace'}</b></div>
+          <div><small>Assigned city</small><b>{data.volunteerCity === 'mumbai' ? 'Mumbai' : data.volunteerCity === 'delhi' ? 'Delhi' : 'Not assigned (shared pilot)'}</b></div>
           <div><small>Claimed (awaiting collection)</small><b>{claimedActive}</b></div>
           <div><small>Bags currently with you</small><b>{collectedCount}</b></div>
           <div><small>Completed volunteer-reported handoffs</small><b>{history.length}</b></div>
@@ -261,11 +262,14 @@ export function Pickups({ session }) {
       <div className="row section-title">
         <div>
           <h2>Your pickups</h2>
-          <small>DEMO · Fictional destinations</small>
+          <small>DEMO · Fictional destinations {data.volunteerCity ? `· Assigned city: ${data.volunteerCity === 'mumbai' ? 'Mumbai' : 'Delhi'}` : ''}</small>
         </div>
-        <button type="button" className="secondary" disabled={busy} onClick={() => refresh()}>
-          <Icon name="refresh" size={15} />{busy ? 'Refreshing…' : 'Refresh pickups'}
-        </button>
+        <div className="row wrap-actions">
+          {data.volunteerCity && <span className="pill">{data.volunteerCity === 'mumbai' ? 'Mumbai volunteer' : 'Delhi volunteer'}</span>}
+          <button type="button" className="secondary" disabled={busy} onClick={() => refresh()}>
+            <Icon name="refresh" size={15} />{busy ? 'Refreshing…' : 'Refresh pickups'}
+          </button>
+        </div>
       </div>
 
       {scannedId && (

@@ -139,6 +139,20 @@ function parseGroups(rawGroups) {
   return trimmed.split(/[\s,]+/).map(item => item.trim()).filter(Boolean)
 }
 
+function volunteerAssignedCity(claims, groups) {
+  const cities = new Set()
+  if (groups.some(g => ['mumbai-volunteers', 'volunteer-mumbai', 'city-mumbai'].includes(g))) cities.add('mumbai')
+  if (groups.some(g => ['delhi-volunteers', 'volunteer-delhi', 'city-delhi'].includes(g))) cities.add('delhi')
+  const claimCity = typeof claims?.['custom:city'] === 'string' ? claims['custom:city'].trim().toLowerCase() : ''
+  if (claimCity === 'mumbai' || claimCity === 'delhi') cities.add(claimCity)
+  return cities.size === 1 ? [...cities][0] : null
+}
+
+function safeDisplayClaim(claims) {
+  const name = typeof claims?.name === 'string' ? claims.name.trim() : ''
+  return name && name.length <= 80 && !/[<>\p{Cc}]/u.test(name) ? name : null
+}
+
 export function createHandler(db, table, clientId, missionsTable = null, coordinatorGroup = null, reliefTable = null, arrivalRadius = 150) {
   const key = task => ({ TableName: table, Key: { bundleId: { S: task.bundleId } } })
   const read = async task => (await db.getItem({ ...key(task), ConsistentRead: true })).Item
@@ -221,12 +235,14 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         return {
           taskId: task.taskId, bundleId: task.bundleId, pointId: task.pointId,
           blankets: task.blankets, state: row.state, owner: row.item.owner?.S ?? null,
+          ...(row.item.ownerName?.S && { ownerName: row.item.ownerName.S }),
           labelCode: labelCode(missionItem, task),
           ...evidenceView(row.item),
           issue: row.item.issue?.S, issueAt: row.item.issueAt?.S,
           pickedUpAt: row.item.pickedUpAt?.S ?? null,
           arrivedAt: row.item.arrivedAt?.S ?? null,
           deliveredAt: row.item.deliveredAt?.S ?? null, deliveredBy: row.item.deliveredBy?.S ?? null,
+          ...(row.item.deliveredByName?.S && { deliveredByName: row.item.deliveredByName.S }),
           recoveryReason: row.item.recoveryReason?.S ?? null, recoveryAt: row.item.recoveryAt?.S ?? null,
           ...(row.item.previousDestination?.S && {
             previousDestination: row.item.previousDestination.S,
@@ -291,6 +307,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         pointId: row.task.pointId,
         blankets: row.task.blankets,
         state: row.state,
+        ...(row.item.ownerName?.S && { ownerName: row.item.ownerName.S }),
         ...(row.item.parentBundleId && { parentBundleId: row.item.parentBundleId.S }),
         missionState: row.item.missionState?.S ?? null,
         ...(row.item.previousDestination?.S && {
@@ -403,6 +420,8 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
     // changes cannot forge it, and a volunteer token never carries it.
     const groups = parseGroups(claims['cognito:groups'])
     const coordinator = Boolean(coordinatorGroup && groups.includes(coordinatorGroup))
+    const volunteerCity = coordinator ? null : volunteerAssignedCity(claims, groups)
+    const claimDisplayName = safeDisplayClaim(claims)
     function requireCoordinator(target = missionsTable) {
       if (!target || !coordinatorGroup) {
         return reply(503, { message: 'Coordinator service is not configured.' })
@@ -457,6 +476,14 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         }
         const { value, error } = jsonBody(event)
         if (error) return reply(400, { message: error })
+        if (!coordinator && volunteerCity) {
+          if (value.action === 'observe' && siteCitiesMap[value.siteId] && siteCitiesMap[value.siteId] !== volunteerCity) {
+            return reply(403, { message: 'This site is outside your assigned city (' + volunteerCity + ').' })
+          }
+          if (value.action === 'propose' && value.location?.cityId && value.location.cityId !== volunteerCity) {
+            return reply(403, { message: 'You can only propose locations in your assigned city (' + volunteerCity + ').' })
+          }
+        }
         const result = await field.save(value, subject, coordinator, (body, siteWrites) =>
           intake({ db, reliefTable, table, current, catalog, subject, body, siteWrites }))
         return reply(result.status, result)
@@ -494,6 +521,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
           if (task.cityId && !item) return null
           const state = checkItem(task, item)
           const mine = item.owner?.S === subject
+          if (!coordinator && volunteerCity && !mine && task.cityId !== volunteerCity) return null
           let context = {}
           let destination = null
           let missionLabel, code
@@ -527,18 +555,23 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             missionState: item.missionState?.S ?? null,
           }
         }))).filter(Boolean)
-        const collectionPoints = points.filter(p => !p.cityId || pickups.some(t => t.pointId === p.id)).map(point => ({
+        const collectionPoints = points.filter(p => (!p.cityId || (!volunteerCity || p.cityId === volunteerCity)) &&
+          (!p.cityId || pickups.some(t => t.pointId === p.id))).map(point => ({
           ...point,
           available: pickups.filter(p => p.pointId === point.id && p.state === 'AVAILABLE' &&
             p.missionState === 'APPROVED').reduce((sum, p) => sum + p.blankets, 0),
         }))
         return reply(200, { collectionPoints, pickups, ...await planningPlaces(),
+          ...(volunteerCity && { volunteerCity }),
           ...(current?.retired && { retiredBundleIds: Object.keys(current.retired) }) })
       }
 
       if (event.routeKey === 'POST /pickups/{taskId}/claim') {
         const task = tasks.find(t => t.taskId === event.pathParameters?.taskId)
         if (!task) return reply(404, { message: 'Unknown pickup task.' })
+        if (!coordinator && volunteerCity && task.cityId !== volunteerCity) {
+          return reply(403, { message: 'This pickup is outside your assigned city (' + volunteerCity + ').' })
+        }
 
         const parsed = pickupBody(event, 'claim')
         if (parsed.error) return reply(400, { message: parsed.error })
@@ -550,7 +583,8 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         try {
           await custody(task, {
             ...key(task),
-            UpdateExpression: 'SET #state = :claimed, #owner = :volunteer, #assignment = :assignment, #claim = :claim, claimedAt = :claimedAt',
+            UpdateExpression: 'SET #state = :claimed, #owner = :volunteer, #assignment = :assignment, #claim = :claim, claimedAt = :claimedAt' +
+              (claimDisplayName ? ', ownerName = :ownerName' : ''),
             ConditionExpression: '#state = :available AND attribute_not_exists(#owner) AND taskId = :task AND pointId = :point AND blankets = :count AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero AND attribute_not_exists(#claim) AND (#assignment = :assignment OR (attribute_not_exists(#assignment) AND #mission = :assignment))',
             ExpressionAttributeNames: {
               '#state': 'state', '#owner': 'owner', '#phase': 'missionState', '#mission': 'missionId',
@@ -559,6 +593,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
             ExpressionAttributeValues: {
               ':assignment': { S: assignmentId }, ':claim': { S: claimId },
               ':claimedAt': { S: new Date().toISOString() },
+              ...(claimDisplayName && { ':ownerName': { S: claimDisplayName } }),
               ':available': { S: 'AVAILABLE' }, ':claimed': { S: 'CLAIMED' },
               ':volunteer': { S: subject }, ':task': { S: task.taskId },
               ':point': { S: task.pointId }, ':count': { N: String(task.blankets) },
@@ -600,7 +635,7 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         try {
           await custody(task, {
             ...key(task),
-            UpdateExpression: 'SET #state = :available, #recovery = :reason, #recoveryAt = :now, #assignment = :next REMOVE #owner, #claim, claimedAt',
+            UpdateExpression: 'SET #state = :available, #recovery = :reason, #recoveryAt = :now, #assignment = :next REMOVE #owner, ownerName, #claim, claimedAt',
             ConditionExpression: '#state = :claimed AND #owner = :subject AND #assignment = :assignment AND #claim = :claim AND #phase = :approved AND attribute_type(#mission, :string) AND size(#mission) > :zero AND taskId = :task AND pointId = :point AND blankets = :count',
             ExpressionAttributeNames: {
               '#state': 'state', '#owner': 'owner', '#phase': 'missionState',
@@ -929,6 +964,12 @@ export function createHandler(db, table, clientId, missionsTable = null, coordin
         // Approval is idempotent and never a state transition backwards: an
         // approved mission stays approved and cannot be revoked here.
         if (state === 'APPROVED') return reply(200, { ...(await loadMission(missionItem)), replay: true })
+        if (link && reliefTable) {
+          const latestReport = await field.latest(link.siteId)
+          if (latestReport && !latestReport.verified) {
+            return reply(409, { message: 'Latest field report for this relief site is unverified. Verify or reject it in Field reports before approving this mission.' })
+          }
+        }
 
         const rows = await Promise.all(missionTaskList(missionItem).map(readBundle))
         for (const row of rows) {

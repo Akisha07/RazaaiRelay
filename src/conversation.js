@@ -63,9 +63,9 @@ export function move(turn, action) {
     note:index < 0 ? 'first' : index > last ? 'done' : null}
 }
 
-export async function turnFor(role, value, selectedTopic) {
+export async function turnFor(role, value, selectedTopic, options) {
   const lang = detectLanguage(value)
-  const results = await Promise.all([0,1,2].map(l => answer(role,value,undefined,l)))
+  const results = await Promise.all([0,1,2].map(l => answer(role,value,undefined,l,options)))
   const titles = results.map((result,l) => topicGroups(role,l).flatMap(g=>g.items)
     .find(item=>item.topic===result.topic)?.question)
   const prompts = titles.map(title => selectedTopic && title ? title : value)

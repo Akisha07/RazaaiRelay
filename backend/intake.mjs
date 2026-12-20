@@ -43,8 +43,10 @@ export async function intake({ db, reliefTable, table, current, catalog, subject
     if (current.tasks.length + bags.length > 60) return conflict('Field bag limit reached. Contact the operator.')
     const parent = repack && catalog.tasks.find(t => t.bundleId === body.bundleId)
     if (repack) {
-      if (!parent || parent.pointId !== point.id || bags.length !== 2 ||
-          bags[0] + bags[1] !== parent.blankets) return invalid('Both new bags must add up to the original quantity at the same hub.')
+      if (!parent || parent.pointId !== point.id || bags.length < 2 ||
+          bags.reduce((sum, n) => sum + n, 0) !== parent.blankets) {
+        return invalid('Enter 2–10 new packages that add up to the original quantity at the same hub.')
+      }
       if (current.retired?.[parent.bundleId]) return conflict('This bag was already repacked.')
     }
     const ids = []

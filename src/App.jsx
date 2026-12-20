@@ -817,6 +817,12 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
             demoState={demoState}
             liveAwsData={liveAwsData}
             requests={awsRequestsState.items}
+            unverifiedSiteIds={isAwsMode
+              ? [...new Set((field.observations ?? []).map(o => o.siteId))]
+                .filter(id => [...(field.observations ?? [])]
+                  .filter(o => o.siteId === id)
+                  .sort((a, b) => (b.sequence ?? 0) - (a.sequence ?? 0) || b.reportedAt - a.reportedAt)[0]?.verification === 'Unverified')
+              : []}
             awsBusy={awsBusy}
             awsMessage={awsMessage}
             awsMessageWarn={awsMessageWarn}
@@ -827,6 +833,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
               setSelectedSiteId(siteId)
               setTab('Sites')
             }}
+            onOpenFieldReports={() => openTab('Field reports')}
           />
         )}
       </main>

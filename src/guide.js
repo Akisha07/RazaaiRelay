@@ -243,18 +243,22 @@ function match(q, role) {
   if (/stock|inventory|supplies|reserved|collected|free bag|स्टॉक|भंडार|आरक्षित/.test(q)) {
     return /register|add|receive|record|entry|darj|jama|upload|चढ़|प्राप्त|दर्ज|जोड़|जमा|daal|jod/.test(q) ? 'stock' : 'supplies'
   }
-  if (/pickup|पिकअप/.test(q)) return 'claim'
   return null
 }
 
-export async function answer(role, input, classify, language = null) {
+export async function answer(role, input, classify, language = null, { fromVoice = false } = {}) {
   const q = input.trim().normalize('NFC').toLowerCase()
   const lang = language ?? detectLanguage(q)
   const source = words.source[lang]
-  const unknownFallback = [
-    "I don't have a reliable answer for that question yet. Try picking a supported topic below or rephrasing around reports, requests, stock, missions, or pickups.",
-    'मेरे पास अभी इस सवाल का भरोसेमंद उत्तर नहीं है। कृपया नीचे दिए गए विषयों में से चुनें या रिपोर्ट, अनुरोध, स्टॉक, मिशन या पिकअप से जुड़ा सवाल पूछें।',
-    'Mere paas abhi is sawaal ka bharosemand jawab nahi hai. Kripya neeche diye gaye topics mein se chunein ya report, request, stock, mission ya pickup ke baare mein poochein.',
+  const looksIncomplete = fromVoice && q.split(/\s+/).filter(Boolean).length <= 3
+  const unknownFallback = looksIncomplete ? [
+    "I couldn't understand the full question. Please try again or type it.",
+    'मैं पूरा सवाल समझ नहीं पाई। कृपया फिर से बोलें या लिखकर पूछें।',
+    'Main poora sawaal samajh nahi paayi. Kripya phir se bolein ya type karke poochhein.',
+  ][lang] : [
+    "I'm sorry, I don't have a reliable answer for that. Please contact your coordinator or support team.",
+    'माफ़ कीजिए, मुझे इस सवाल का सही जवाब नहीं पता। कृपया अपने कोऑर्डिनेटर या सहायता टीम से संपर्क करें।',
+    'Maaf kijiye, mujhe is sawaal ka sahi jawab nahi pata. Kripya apne coordinator ya support team se sampark karein.',
   ][lang]
   const suggestions = (role === 'Coordinator' ? ['review', 'request', 'plan', 'supplies'] : ['report', 'claim', 'scan', 'distribution'])
     .filter(topic => destination(role, topic))

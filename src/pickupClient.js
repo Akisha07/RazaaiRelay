@@ -218,6 +218,7 @@ export function sessionIdentity(token) {
       account: clean(payload.username) || clean(payload['cognito:username']) || clean(payload.sub),
       name: clean(payload.name),
       email: clean(payload.email),
+      ...(clean(payload.phone_number) ? { phone: clean(payload.phone_number) } : {}),
     }
   } catch {
     return null

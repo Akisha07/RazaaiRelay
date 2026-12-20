@@ -4,8 +4,9 @@
 
 .sahaya-launcher-wrap {
   position: fixed;
-  right: max(24px, env(safe-area-inset-right, 0px));
-  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  right: max(clamp(12px, 2vw, 24px), env(safe-area-inset-right, 0px));
+  bottom: calc(clamp(16px, 8vh, 84px) + env(safe-area-inset-bottom, 0px));
+  max-width: calc(100vw - 24px);
   z-index: 45;
   display: flex;
   flex-direction: column;
@@ -116,8 +117,9 @@
   top: 12px;
   right: 12px;
   bottom: calc(74px + env(safe-area-inset-bottom, 0px));
-  width: 376px;
+  width: min(376px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 86px - env(safe-area-inset-bottom, 0px));
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -350,8 +352,8 @@
   }
 }
 
-.sahaya-languages {display:flex;gap:4px;padding:10px;flex-wrap:wrap}
-.sahaya-languages button {flex:1 1 auto;min-width:0;padding:7px 8px;font-size:13px;min-height:36px;white-space:nowrap}
+.sahaya-languages {display:flex;gap:4px;padding:10px;flex-wrap:wrap;flex-shrink:0}
+.sahaya-languages button {flex:1 1 auto;min-width:0;padding:6px 6px;font-size:clamp(11.5px, 2.8vw, 13px);min-height:36px;white-space:nowrap}
 .sahaya-form .mic {padding:8px;min-width:40px;flex-shrink:0}
 .sahaya-form button[type='submit'] {flex-shrink:0;white-space:nowrap}
 .sahaya-form .mic[aria-pressed=true] {color:#fff;background:#a12c33}

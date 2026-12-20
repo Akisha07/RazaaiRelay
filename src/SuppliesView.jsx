@@ -13,10 +13,17 @@ import { formatIstTimestamp } from './weather'
 import { awsPointLedgerCounts, inventoryScope, deriveAwsFourStateLedger } from './operations'
 import { computeStockLedger, demoPointLedgerCounts, receiveStockLot } from './reliefDomain'
 
+const FREE_LABEL = {
+  all: 'Shared free stock',
+  mumbai: 'Free stock at Mumbai collection points',
+  delhi: 'Free stock at Delhi collection points',
+  historical: 'Free stock (historical)',
+}
+
 const LEDGER_STATES = [
   { key: 'free', label: 'Shared free stock', tone: 'tone0', desc: 'Unassigned blankets ready to reserve into a mission.' },
   { key: 'reserved', label: 'Reserved at hubs', tone: 'tone1', desc: 'Assigned to a mission and still at the collection point (including claimed, uncollected bags).' },
-  { key: 'withVolunteers', label: 'Collected by volunteers', tone: 'tone3', desc: 'Collected by a volunteer and awaiting handoff.' },
+  { key: 'withVolunteers', label: 'Collected by volunteers', tone: 'tone3', desc: 'Physically collected by a volunteer and awaiting handoff.' },
   { key: 'delivered', label: 'Reported handoffs', tone: 'tone2', desc: 'Volunteer-reported handoffs.' },
 ]
 
@@ -86,6 +93,7 @@ export function SuppliesView({
             {LEDGER_STATES.map(item => {
               const count = stateValue(item.key)
               const active = activeDrillKey === item.key
+              const label = item.key === 'free' ? (FREE_LABEL[cityFilter] ?? item.label) : item.label
               return (
                 <button
                   key={item.key}
@@ -98,7 +106,7 @@ export function SuppliesView({
                   <div className="ledger-card-copy">
                     <b>{count}</b>
                     <small>{typeof count === 'number' && 'blankets'}</small>
-                    <span>{item.label}</span>
+                    <span>{label}</span>
                     <small>{item.key === 'delivered' ? 'Volunteer-reported handoff at destination.' : item.desc}</small>
                   </div>
                 </button>
@@ -117,7 +125,7 @@ export function SuppliesView({
             )}
             {activeDrillKey === 'free' && (
               <>
-                <b>Free at collection point ({awsLedger?.free ?? 0} blankets)</b>
+                <b>{FREE_LABEL[cityFilter] ?? 'Free at collection point'} ({awsLedger?.free ?? 0} blankets)</b>
                 {(awsLedger?.details.free ?? []).length === 0 ? (
                   <p>No free bags at collection points.</p>
                 ) : (
@@ -126,7 +134,7 @@ export function SuppliesView({
                       <li key={item.taskId}>
                         <b>{item.blankets} blankets</b> at <b>{awsPointName(item.pointId)}</b> (bag {bagCode(item.bundleId)}, unassigned)
                         {item.parentBundleId && <details>
-                          <summary>Replacement label · repacked from {bagCode(item.parentBundleId)}</summary>
+                          <summary>Replacement label · repacked from {bagCode(item.parentBundleId)} (Original package retired)</summary>
                           <MissionLabel task={item} point={awsPointName(item.pointId)} />
                         </details>}
                       </li>
@@ -144,7 +152,7 @@ export function SuppliesView({
                   <ul className="plain-list">
                     {awsLedger.details.reserved.map((item) => {
                       const statusLabel = item.state === 'CLAIMED'
-                        ? 'Claimed (not yet collected)'
+                        ? (item.ownerName ? `Claimed by ${item.ownerName} (not yet collected)` : 'Claimed (not yet collected)')
                         : item.missionState === 'DRAFT'
                           ? 'Draft reservation'
                           : 'Unclaimed pickup'
@@ -160,14 +168,14 @@ export function SuppliesView({
             )}
             {activeDrillKey === 'withVolunteers' && (
               <>
-                <b>With volunteers ({awsLedger?.withVolunteers ?? 0} blankets)</b>
+                <b>Collected by volunteers ({awsLedger?.withVolunteers ?? 0} blankets)</b>
                 {(awsLedger?.details.withVolunteers ?? []).length === 0 ? (
                   <p>0 blankets have been physically collected by volunteers yet.</p>
                 ) : (
                   <ul className="plain-list">
                     {awsLedger.details.withVolunteers.map((item) => (
                       <li key={item.taskId}>
-                        <b>{item.blankets} blankets</b> from <b>{awsPointName(item.pointId)}</b> · Physically collected at hub (bag {bagCode(item.bundleId)})
+                        <b>{item.blankets} blankets</b> from <b>{awsPointName(item.pointId)}</b> · Physically collected by {item.ownerName || 'assigned volunteer'} (bag {bagCode(item.bundleId)})
                       </li>
                     ))}
                   </ul>
@@ -240,7 +248,7 @@ export function SuppliesView({
           {!reports.length && <p>{awsLedger?.deliveredUnavailableReason ?? 'No reported handoffs yet.'}</p>}
           {reports.map(t => <p key={t.taskId} className="custody-detail">
             <b>{t.destination} · {t.blankets} blankets · Bag {bagCode(t.bundleId)}</b>
-            <small>From {awsPointName(t.pointId)} · {formatIstTimestamp(new Date(t.deliveredAt))} · Volunteer</small>
+            <small>From {awsPointName(t.pointId)} · {formatIstTimestamp(new Date(t.deliveredAt))} · {t.deliveredByName || 'Assigned volunteer'}</small>
           </p>)}
         </section>
       </div>

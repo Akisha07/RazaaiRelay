@@ -1,3 +1,4 @@
+import { nextAction } from './workspaceGuide'
 import { DateGroups } from './DateGroups'
 import { ReviewDecision } from './ReportInbox'
 import { Allocation, Coverage } from './Allocation'
@@ -321,6 +322,19 @@ export function SiteDetailView({
   const retained = siteEvents.find(ev => ev.action === 'keep' && ev.observationId === latestObs?.id &&
     ev.requestId === awsRequest?.requestId && ev.version === awsRequest?.version)
 
+  const ready = awsRequestsStatus === 'ready' && !!liveAwsData
+  const [nextLabel, nextId] = nextAction({request:awsRequest, report:latestObs, ready,
+    free:totalAwsFree, retained, drafts:siteAwsMissions.some(m=>m.state==='DRAFT')})
+  function jump(id) {
+    if (id === 'Missions') return onOpenMissions()
+    const node = document.getElementById(id)
+    if (node) {
+      node.tabIndex = -1
+      node.focus({preventScroll:true})
+      node.scrollIntoView({block:'center'})
+    }
+  }
+
   async function handleDriftSave(payload, explicitOp = null) {
     if (!onField) return null
     const signature = JSON.stringify(payload)
@@ -396,19 +410,23 @@ export function SiteDetailView({
       <section className="card panel site-hero-header">
         <div>
           <h2>{site.displayName}</h2>
-          {isAwsMode && <div className="row wrap-actions">
-            <button type="button" className="secondary compact-btn" onClick={() => document.getElementById(awsRequest ? 'delivery-review' : 'section-request')?.scrollIntoView({ block: 'center' })}>
-              {awsRequest ? 'Update blanket request' : 'Create blanket request'}
-            </button>
-            {awsRequest && <button type="button" className="secondary compact-btn" onClick={() => document.getElementById('section-plan')?.scrollIntoView({ block: 'start' })}>
-              Plan a mission
-            </button>}
+          {isAwsMode && <div className="planning-path">
+            <button onClick={()=>jump('section-situation')}><small>People reported</small>
+              <b>{latestObs?.peopleLacking ?? 'No report'}</b>{latestObs?.verification} {latestObs?.beforeHandoff && '· Before handoff'}</button>
+            <button onClick={()=>jump('section-request')}><small>Blankets approved</small>
+              <b>{ready ? awsRequest?.requestedQuantity ?? 'No request' : 'Checking…'}</b>
+              {awsRequest && ready && <>{awsRequest.activeCoverageQuantity} assigned · {awsRequest.deliveredQuantity} handed off (reported)</>}</button>
+            <button onClick={()=>jump('section-supplies')}><small>Shared city stock</small>
+              <b>{liveAwsData ? totalAwsFree + ' free blankets' : 'Checking…'}</b>{freeAwsBundles.length} available bags</button>
+            <button onClick={()=>jump('section-plan')}><small>Still to allocate</small>
+              <b>{ready && awsRequest ? awsRequest.uncoveredQuantity + (awsRequest.uncoveredQuantity === 1 ? ' blanket' : ' blankets') : '—'}</b>Plan a mission</button>
+            <div className="row wrap-actions">
+              <button onClick={()=>jump(nextId)}>Next · {nextLabel}</button>
+              <button className="secondary" onClick={()=>jump(awsRequest?'delivery-review':'section-request')}>
+                {awsRequest ? 'Update blanket request' : 'Create blanket request'}
+              </button>
+            </div>
           </div>}
-          {isAwsMode && (
-            <small>
-              Workflow: <b>1. Field reports</b> record people counted → <b>3. Blanket request</b> sets the approved blanket target → <b>6. Missions</b> assign physical bags from hubs.
-            </small>
-          )}
           {site.cityId === 'mumbai' && <small>{isAwsMode && !fixture
             ? 'Mumbai physical logistics simulation · Real map coordinates and AWS transactions with fictional relief needs.'
             : 'Mumbai logistics simulation · Fictional relief needs.'} Weather is context only.</small>}
@@ -969,7 +987,7 @@ export function SiteDetailView({
             </div>
             <small>
               {isAwsMode
-                ? 'Choose bags up to the uncovered count. A draft holds the bags until you approve or cancel.'
+                ? 'Choose whole bags from free city stock. A draft reserves them immediately. Approve it in Missions to open pickup. Claimed and collected bags stay locked to prevent reassignment.'
                 : 'Exact-match options shown first; team planning requires signing in'}
             </small>
           </div>
@@ -1049,8 +1067,9 @@ export function SiteDetailView({
                             onChange={() => toggleAwsTask(bundle.taskId)}
                           />
                           <div>
-                            <b>Collect from {pointLabel} ({bundle.blankets} free) → Deliver to {site.area}, {site.city}</b>
-                            <small>Bag {bagCode(bundle.bundleId)}</small>
+                            <b>Bag {bagCode(bundle.bundleId)} · {bundle.blankets} blankets</b>
+                            <small>{pointLabel} → {site.displayName}</small>
+                            {bundle.blankets > target && <small>Exceeds this target. Review repacking or choose a smaller bag.</small>}
                           </div>
                         </div>
                         <span className="pill">{bundle.blankets} blankets</span>
@@ -1060,7 +1079,7 @@ export function SiteDetailView({
                 </div>
 
                 <div className="row wrap-actions">
-                  <span>Selected: <b>{awsSelectedCoverage} blankets</b> · Uncovered after draft: <b>{Math.max(0, awsRequest.uncoveredQuantity - awsSelectedCoverage)}</b></span>
+                  <span aria-live="polite">Selected {selectedTaskIds.length} {selectedTaskIds.length===1?'bag':'bags'} · <b>{awsSelectedCoverage} blankets</b> · Uncovered after draft: <b>{Math.max(0, awsRequest.uncoveredQuantity - awsSelectedCoverage)}</b></span>
                   <button
                     type="button"
                     className="compact-btn"

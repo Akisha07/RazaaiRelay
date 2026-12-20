@@ -635,3 +635,26 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible {o
 .profile-grid > div {background:var(--surface-subtle);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:3px}
 .profile-grid small {color:var(--muted);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
 .profile-grid b {font-size:14px;color:#0f2430;overflow-wrap:anywhere}
+
+.account-dialog {border:0;border-radius:18px;padding:0;margin:auto;width:min(670px,94vw);max-height:94dvh;color:inherit}
+.account-dialog::backdrop {background:rgba(10,28,38,.55)}
+.account-dialog .modal-card {width:100%;max-height:92dvh}
+.profile-identity {display:flex;align-items:center;gap:14px;background:#e6f5f2;border-radius:14px;padding:16px;color:#104f4c;overflow-wrap:anywhere}
+.profile-identity>span {flex:none;display:grid;place-items:center;background:#10615e;color:white;width:46px;height:46px;font-size:22px;border-radius:50%}
+.profile-identity h3,.profile-identity p {margin:3px 0}
+.profile-activity {margin-block:14px;overflow-wrap:anywhere}
+.profile-activity>div {display:grid;gap:3px;border-bottom:1px solid var(--line);padding:10px 0}
+.profile-activity small,.mission-summary>small {display:block;color:var(--muted)}
+.mission-summary>small:first-letter {text-transform:uppercase}
+.mission-card button[aria-expanded] {display:inline-flex;align-items:center;gap:7px}
+.planning-path {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-block:14px}
+.planning-path>button {display:flex;flex-direction:column;align-items:start;justify-content:start;gap:5px;background:#edf7f6;color:#144c49;text-align:left;font-size:13px;font-weight:500;white-space:normal;padding:12px;border:1px solid #cde6e3}
+.planning-path>button:hover {background:#dcefed;color:#103c3b}
+.planning-path>button b {font-size:17px}
+.planning-path>.row {grid-column:1/-1}
+.planning-path button {white-space:normal;overflow-wrap:anywhere;max-width:100%}
+@media(max-width:740px){
+ .planning-path {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .profile-identity>div,.account-dialog .modal-card>* {min-width:0}
+ .account-dialog .section-title {flex-wrap:wrap}
+}

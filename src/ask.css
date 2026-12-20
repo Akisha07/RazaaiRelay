@@ -363,3 +363,18 @@
   .sahaya-form {padding:8px 10px;gap:6px}
   .sahaya-form button {padding-inline:9px}
 }
+
+.guide-controls {display:flex;flex-wrap:wrap;gap:6px;margin-block:10px;align-items:center}
+.guide-controls button,.guide-actions button {white-space:normal;overflow-wrap:anywhere;max-width:100%;font-size:13px;padding:8px 10px}
+.guide-turn {margin-block:10px;overflow-wrap:anywhere;border-radius:12px}
+.guide-turn:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+.guide-turn p {margin-block:6px}
+.guide-turn .ask-reply {margin-right:10px}
+.guide-actions {display:grid;gap:8px;min-width:0}
+.sahaya-body {overscroll-behavior:contain}
+
+@media(max-width:959px) {
+  .ask-relay:not(:has(.sahaya-panel)) .sahaya-launcher-wrap {position:static;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;gap:4px;margin-bottom:8px}
+  .ask-relay:not(:has(.sahaya-panel)) .sahaya-launcher {min-height:40px;padding:6px 12px}
+  .ask-relay .sahaya-nudge {display:none}
+}

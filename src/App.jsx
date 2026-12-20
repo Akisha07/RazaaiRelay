@@ -33,7 +33,7 @@ import {
 } from './operations'
 import { createInitialDemoState, DEFAULT_FRESHNESS_THRESHOLDS } from './reliefDomain'
 import { ReportInbox } from './ReportInbox'
-import { ProfileAccount, AccountControls } from './ProfileAccount'
+import { ProfileAccount, AccountControls, ProfileActivity } from './ProfileAccount'
 import { SitesView } from './SitesView'
 import { SiteDetailView } from './SiteDetailView'
 import { SuppliesView } from './SuppliesView'
@@ -86,7 +86,11 @@ function AboutModal({ open, isAwsMode, onClose }) {
   )
 }
 
-function CoordinatorProfileModal({ open, session, isAwsMode, liveAwsData, awsRequestsState, field, onClose }) {
+function CoordinatorProfileModal({ open, session, isAwsMode, liveAwsData, awsRequestsState, field, onClose, navigate }) {
+  const dialog = useRef(null)
+  useEffect(() => {
+    if (open) dialog.current?.showModal()
+  },[open])
   if (!open) return null
   const openRequests = isAwsMode && awsRequestsState?.status === 'ready'
     ? (awsRequestsState.items ?? []).filter(r => r.status === 'OPEN' && r.outstandingQuantity > 0).length
@@ -98,14 +102,14 @@ function CoordinatorProfileModal({ open, session, isAwsMode, liveAwsData, awsReq
     ? liveAwsData.missions.filter(m => m.state === 'DRAFT' || (m.state === 'APPROVED' && (m.progress?.delivered ?? 0) < (m.progress?.total ?? 0))).length
     : null
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="coord-profile-title">
+    <dialog className="account-dialog" ref={dialog} onCancel={onClose} aria-labelledby="coord-profile-title">
       <div className="modal-card">
         <div className="row section-title">
           <h2 id="coord-profile-title">My profile</h2>
-          <button type="button" className="secondary compact-btn" onClick={onClose}>Close</button>
+          <button type="button" className="secondary compact-btn" onClick={onClose}>Back to workspace</button>
         </div>
+        <ProfileAccount session={session} />
         <div className="profile-grid">
-          <ProfileAccount session={session} />
           <div><small>Workspace</small><b>{isAwsMode ? (session?.fixture ? 'Shared pilot team (Local rehearsal)' : 'Shared pilot team') : 'Offline browser demo'}</b></div>
           <div><small>Status</small><b>Read-only session summary</b></div>
         </div>
@@ -127,10 +131,16 @@ function CoordinatorProfileModal({ open, session, isAwsMode, liveAwsData, awsReq
         <small>
           Coordinators review field reports and approve blanket requests and missions. Protected claimed/collected bags cannot be silently cancelled. This summary covers the team, including historical reports.
         </small>
-        {isAwsMode && <AccountControls session={session}/>}
-
+        {isAwsMode && <>
+          <ProfileActivity loading={field.status !== 'ready' && (field.status === 'loading' ? 'Loading team activity…' : 'Team activity unavailable')}
+            entries={field.events.map(e=>({key:e.id, at:e.at, title:getReliefSite(e.siteId,liveAwsData?.places?.sites)?.name || 'Team activity', detail:e.text}))}
+            empty="No team activity recorded yet."/>
+          <div className="row wrap-actions">{['Field reports','Missions','Sites'].map(name=>
+            <button key={name} className="secondary" onClick={()=>{onClose();navigate(name)}}>{name}</button>)}</div>
+          <AccountControls session={session}/>
+        </>}
       </div>
-    </div>
+    </dialog>
   )
 }
 
@@ -140,6 +150,8 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
   const sessionExpiredHandler = session?.onExpired ?? onExpired
   const notifyExpired = useEffectEvent(status => sessionExpiredHandler?.(status))
   const [tab, setTab] = useState('Sites')
+  const [listCity,setListCity] = useState('delhi')
+  const [listScope,setListScope] = useState('featured')
   const [selectedSiteId, setSelectedSiteId] = useState(session?.review?.siteId ?? null)
   const [suppliesCity, setSuppliesCity] = useState('all')
   const [now, setNow] = useState(Date.now)
@@ -455,7 +467,16 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
     }
   }
 
+  function backToSites() {
+    const site = getReliefSite(selectedSiteId,liveAwsData?.places?.sites)
+    if (site) setListCity(site.cityId)
+    setListScope('all')
+    setSelectedSiteId(null)
+    window.scrollTo(0,0)
+  }
+
   function openTab(name) {
+    window.scrollTo(0,0)
     setTab(name)
     if (name === 'Field reports') handleRefreshAws()
     if (name === 'Sites') setSelectedSiteId(null)
@@ -464,16 +485,14 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
   async function handleField(body) {
     if (!sessionToken || awsBusy) return null
     const handlesOwnRefresh = ['revise', 'keep'].includes(body.action)
-    const successText = body.action === 'archive' ? 'Site archived for the team. History is preserved.'
-      : body.action === 'restore' ? 'Site restored for the team.'
+    const successText = body.action === 'archive' ? 'Site archived for the team. Historical records remain available.'
+      : body.action === 'restore' ? 'Site restored to active planning.'
       : body.action === 'observe' ? 'Field observation saved.'
       : body.action === 'verify' ? 'Approved for planning. Review the blanket request next.'
       : body.action === 'create' ? 'Blanket request created from the verified count.'
       : body.action === 'approveSite' ? 'Site approved. Review the original observation below.'
       : ['reject', 'rejectSite'].includes(body.action) ? 'Rejection recorded. No demand changed.'
       : body.action === 'keep' ? 'Decision recorded. Blanket request and custody unchanged.'
-      : body.action === 'archive' ? 'Site archived for the team. Historical records remain available.'
-      : body.action === 'restore' ? 'Site restored to active planning.'
         : 'Blanket request saved. Check remaining allocation under Plan a mission.'
     const before = awsRequestsState.items.find(r => r.siteId === body.siteId)?.requestedQuantity ?? null
     setAwsBusy(true)
@@ -489,13 +508,16 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
       }
       const synced = await syncLiveAws({ suppressRefreshBanner: handlesOwnRefresh })
       setAwsMessageWarn(true)
-      setAwsMessage(error.message || 'Could not update blanket request.')
+      const failure = ['archive','restore'].includes(body.action)
+        ? 'Could not confirm site ' + body.action + '. Refresh Sites before trying again. ' + (error.message || '')
+        : error.message || 'Could not update blanket request.'
+      setAwsMessage(failure)
       setAwsBusy(false)
       return {
         ok: false,
         persisted: false,
         uncertain: Boolean(error.uncertain),
-        message: error.message || 'Could not confirm the blanket request update.',
+        message: failure,
         synced,
       }
     }
@@ -580,7 +602,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
                 onClick={() => setMenuOpen(o => !o)}
               >
                 <span className="status-dot" />
-                <span>{displayName}</span>
+                <span>{displayName} · Profile</span>
                 <span className="caret" aria-hidden="true">▾</span>
               </button>
               {menuOpen && (
@@ -706,9 +728,10 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
         </>}
         {tab === 'Sites' && !selectedSiteId && (
           <>
-          <SitesView onField={handleField}
+          <SitesView onField={handleField} cityId={listCity} setCityId={setListCity}
+            siteScope={listScope} setSiteScope={setListScope}
             fixture={session?.fixture}
-            setup={isAwsMode && <Intake session={session} data={liveAwsData} refresh={syncLiveAws} openSite={setSelectedSiteId} />}
+            setup={isAwsMode && <Intake session={session} data={liveAwsData} refresh={syncLiveAws} openSite={id => { setSelectedSiteId(id); window.scrollTo(0,0) }} />}
             mode={isAwsMode ? 'aws' : 'demo'}
             demoState={siteState}
             onChangeDemoState={setDemoState}
@@ -716,7 +739,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
             forecasts={forecasts}
             weatherStatus={weather.status}
             now={now}
-            onOpenSite={siteId => setSelectedSiteId(siteId)}
+            onOpenSite={siteId => { setSelectedSiteId(siteId); window.scrollTo(0,0) }}
             onRefreshWeather={handleRefreshWeather}
             liveAwsData={liveAwsData}
             liveAwsRequests={awsRequestsState.items}
@@ -732,7 +755,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
         {tab === 'Sites' && selectedSiteId && archived.includes(selectedSiteId) && (
           <section className="card panel">
             <h2>{getReliefSite(selectedSiteId, liveAwsData.places.sites)?.name} · Archived</h2>
-            <button onClick={() => setSelectedSiteId(null)}>Back to sites</button>
+            <button onClick={backToSites}>Back to sites</button>
             <p>History is read-only. Restore from Archived sites to resume planning.</p>
             {field.events.filter(e => e.siteId === selectedSiteId).map(e =>
               <p key={e.id}>{new Date(e.at).toLocaleString()} · {e.text}</p>)}
@@ -755,7 +778,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
             weatherStatus={weather.status}
             now={now}
             actorName={session?.displayName || 'Demo Coordinator'}
-            onBackToSites={() => setSelectedSiteId(null)}
+            onBackToSites={backToSites}
             onRefreshWeather={handleRefreshWeather}
             onInspectSupplies={city => {
               setSuppliesCity(city)
@@ -809,7 +832,7 @@ export function CoordinatorShell({ session, onExpired, resumeTick = 0, onExitPre
       </main>
 
       <CoordinatorProfileModal
-        open={profileOpen}
+        open={profileOpen} navigate={openTab}
         session={session}
         isAwsMode={isAwsMode}
         liveAwsData={liveAwsData}

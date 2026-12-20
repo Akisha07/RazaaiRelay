@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { listen, recognitionAPI } from './speech'
 import { words, openLabel } from './sahayaText'
-import { answer, detectLanguage, limit, topicGroups } from './guide'
+import { detectLanguage, limit, topicGroups } from './guide'
+import { command, controls, explanation, move, turnFor } from './conversation'
 import { destination } from '../backend/helpTopics.mjs'
 import './ask.css'
 
@@ -75,17 +76,30 @@ export function AskRelay({ role, navigate }) {
   const [nudgeDismissed, setNudgeDismissed] = useState(readNudgeState)
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
-  const [reply, setReply] = useState(null)
-  const [question, setQuestion] = useState('')
-
+  const [history, setHistory] = useState([])
+  const [another, setAnother] = useState(false)
+  const turn = history.at(-1)
+  const context = history.findLast(item => item.results[0].topic)
   const [manual, setManual] = useState(null)
   const [voice, setVoice] = useState('')
+  const recording = voice === 'listening' || voice === 'starting'
   const [copy, setCopy] = useState('')
   const mic = useRef(null)
   const voiceSeq = useRef(0)
   const body = useRef(null)
-  const lang = manual ?? detectLanguage(question || input)
-  const t = key => words[key][lang]
+  const lang = manual ?? turn?.lang ?? detectLanguage(input)
+  const reply = turn?.results[lang]
+  const question = turn?.prompts[lang]
+  const t = key => (controls[key] ?? words[key])[lang]
+  const latest = useRef(null)
+  useEffect(() => {
+    if (!open || !turn || another) return
+    const frame = requestAnimationFrame(() => {
+      latest.current?.focus({preventScroll:true})
+      if (body.current && latest.current) body.current.scrollTop += latest.current.getBoundingClientRect().top - body.current.getBoundingClientRect().top - 8
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [turn, open, another, lang])
   const groups = topicGroups(role, lang)
   const Recognition = recognitionAPI()
   useEffect(() => () => {
@@ -100,7 +114,7 @@ export function AskRelay({ role, navigate }) {
     setVoice('')
   }
   function speak() {
-    if (voice === 'listening') {
+    if (recording) {
       const active = mic.current
       mic.current = null
       if (active) active.stop()
@@ -126,7 +140,6 @@ export function AskRelay({ role, navigate }) {
   function changeLanguage(value) {
     stopVoice()
     setManual(value)
-    if (reply) ask(question, value)
   }
   useEffect(() => {
     if (!open) return
@@ -157,22 +170,47 @@ export function AskRelay({ role, navigate }) {
     else openPanel()
   }
 
-  async function ask(value, override = manual) {
+  function append(item) {
+    setHistory(old => [...old, item])
+    setAnother(false)
+    setCopy('')
+  }
+  function progress(action) {
+    stopVoice()
+    append(move(context, action))
+  }
+  async function ask(value, selectedTopic) {
     if (busy) return
     stopVoice()
-    setCopy('')
-    body.current?.scrollTo(0, 0)
+    const action = command(value)
+    if (context && action && !another) {
+      setInput('')
+      return progress(action)
+    }
     setBusy(true)
-    setQuestion(value.trim())
     try {
-      const result = await answer(role, value, undefined, override)
-      setReply(result)
-      if (!result.error) setInput('')
+      const option = !another && reply?.choices?.[Number(value.trim()) - 1]
+      const item = await turnFor(role,option?.question ?? value.trim(),option?.topic ?? selectedTopic)
+      if (!value.trim()) item.lang = lang
+      append(item)
+      if (!item.results[0].error) setInput('')
     } catch {
-      setReply({ error: t('error') })
+      append({lang, prompts:[value,value,value], results:words.error.map(error=>({error}))})
     } finally {
       setBusy(false)
     }
+  }
+  function renderTurn(item, active) {
+    const result = item.results[lang]
+    return <div className="guide-turn" tabIndex={-1} ref={active ? latest : null}>
+      {(item.action || item.prompts[lang]) && <p className="ask-question" dir="auto">{item.action ? t(item.action) : item.prompts[lang]}</p>}
+      {result.error ? <p className="sahaya-error">{result.error}</p> : <div className="ask-reply">
+        {result.topic && <b>{item.action && item.titles[lang] + ' · '}{t('step')} {item.index+1}/{result.steps.length}</b>}
+        <p>{result.steps[item.index]}</p>
+        {item.action === 'explain' && <p>{explanation(result.topic,item.index,lang)}</p>}
+        {item.note && <small>{t(item.note)}</small>}
+      </div>}
+    </div>
   }
 
   const target = destination(role, reply?.topic)
@@ -226,34 +264,27 @@ export function AskRelay({ role, navigate }) {
 
 
             <div aria-live="polite" aria-busy={busy} className="sahaya-thread">
-              {busy ? (
-                <p role="status" className="ask-reply">{t('loading')}</p>
-              ) : reply?.error ? (
-                <p role="alert" className="sahaya-error">{reply.error}</p>
-              ) : reply ? (
+              {history.map((item,i) => <div key={i}>{renderTurn(item, i === history.length-1)}</div>)}
+              {busy ? <p role="status">{t('loading')}</p> : reply && !another ? (
                 <>
-                  <p className="ask-question" dir="auto">{question}</p>
-                  <div className="ask-reply">
-                    <b>{reply.source}</b>
-                    {reply.steps.length === 1 && (reply.unknown || reply.restricted || reply.ambiguous) ? (
-                      <p lang={['en', 'hi', 'hi-Latn'][reply.lang]}>{reply.steps[0]}</p>
-                    ) : (
-                      <ol lang={['en', 'hi', 'hi-Latn'][reply.lang]}>
-                        {reply.steps.map(step => <li key={step}>{step}</li>)}
-                      </ol>
-                    )}
-
+                  <div className="guide-actions">
+                    {target && <div className="guide-controls">
+                      <button type="button" className="secondary" disabled={!turn.index} onClick={() => progress('previous')}>{t('previous')}</button>
+                      <button type="button" className="secondary" onClick={() => progress('explain')}>{t('explain')}</button>
+                      {turn.index < reply.steps.length-1 ? <button type="button" onClick={() => progress('next')}>{t('next')}</button> : <small>{t('done')}</small>}
+                    </div>}
+                    {!target && context && <button className="secondary" onClick={() => progress('resume')}>{t('resume')}</button>}
                     {reply.choices?.length > 0 && (
                       <div className="sahaya-choice-list">
-                        {reply.choices.map(c => (
+                        {reply.choices.map((c,i) => (
                           <button
                             key={c.topic}
                             type="button"
                             className="secondary compact-btn"
                             disabled={busy}
-                            onClick={() => ask(c.question)}
+                            onClick={() => ask(c.question,c.topic)}
                           >
-                            {c.question}
+                            {i+1}. {c.question}
                           </button>
                         ))}
                       </div>
@@ -268,7 +299,7 @@ export function AskRelay({ role, navigate }) {
                             type="button"
                             className="secondary compact-btn"
                             disabled={busy}
-                            onClick={() => ask(s.question)}
+                            onClick={() => ask(s.question,s.topic)}
                           >
                             {s.question}
                           </button>
@@ -283,6 +314,7 @@ export function AskRelay({ role, navigate }) {
                           onClick={() => {
                             const tab = destination(role, reply.topic)
                             if (!tab) return
+                            if (window.matchMedia('(max-width: 959px)').matches) closePanel()
                             navigate(tab)
                             window.scrollTo(0, 0)
                           }}
@@ -311,14 +343,25 @@ export function AskRelay({ role, navigate }) {
               )}
             </div>
 
-            {reply && <button className="secondary compact-btn" type="button" onClick={() => {
-              stopVoice()
-              setReply(null)
-              setQuestion('')
-              setInput('')
-              inputRef.current?.focus()
-            }}>{t('another')}</button>}
-            <details className="sahaya-topics" open={!reply}>
+            {reply && <div className="guide-controls">
+              {!another && <button className="secondary compact-btn" type="button" onClick={() => {
+                stopVoice()
+                setAnother(true)
+                body.current?.scrollTo(0,body.current.scrollHeight)
+                inputRef.current?.focus()
+              }}>{t('another')}</button>}
+              {another && context && <button className="secondary" onClick={() => progress('resume')}>{t('resume')}</button>}
+              <button className="secondary compact-btn" disabled={busy} onClick={() => {
+                stopVoice()
+                setHistory([])
+                setAnother(false)
+                setInput('')
+                setCopy('')
+                body.current?.scrollTo(0,0)
+                inputRef.current?.focus()
+              }}>{t('restart')}</button>
+            </div>}
+            <details className="sahaya-topics" open={!reply || another}>
               <summary>{t('common')}</summary>
               <div className="sahaya-groups">
                 {groups.map(group => (
@@ -331,7 +374,7 @@ export function AskRelay({ role, navigate }) {
                           type="button"
                           className="secondary compact-btn"
                           disabled={busy}
-                          onClick={() => ask(item.question)}
+                          onClick={() => ask(item.question,item.topic)}
                         >
                           {item.question}
                         </button>
@@ -353,13 +396,13 @@ export function AskRelay({ role, navigate }) {
               value={input}
               onChange={e => setInput(e.target.value)}
             />
-            <button type="button" className="secondary mic" disabled={!Recognition || busy} aria-pressed={voice === 'listening'}
-              aria-label={t(voice === 'listening' ? 'stop' : 'mic')} onClick={speak}>
+            <button type="button" className="secondary mic" disabled={!Recognition || busy} aria-pressed={recording}
+              aria-label={t(recording ? 'stop' : 'mic')} onClick={speak}>
               <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="2" aria-hidden="true">
                 <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/>
               </svg>
             </button>
-            <button type="submit" disabled={busy || voice === 'listening'}>{t('ask')}</button>
+            <button type="submit" disabled={busy || recording}>{t('ask')}</button>
           </form>
         </aside>
       )}
@@ -388,7 +431,7 @@ export function AskRelay({ role, navigate }) {
           onClick={togglePanel}
         >
           <SahayaMascot size={24} />
-          <span>{t('launcher')}</span>
+          <span>{t(open ? 'close' : 'launcher')}</span>
         </button>
       </div>
     </div>

@@ -12,7 +12,7 @@ import { Icon } from './Art'
 import { openBundleActions, pickupRequest, scannedLabel, scannedBundle } from './pickupClient'
 import { CollectionStep, DestinationStep } from './CustodySteps'
 import { volunteerTasks, custodyStage, arrivalLabel } from './operations'
-import { ProfileAccount, AccountControls } from './ProfileAccount'
+import { ProfileAccount, AccountControls, ProfileActivity } from './ProfileAccount'
 import { useOperations } from './useOperations'
 
 function custodyStatusLabel(task) {
@@ -232,8 +232,8 @@ export function Pickups({ session }) {
           </div>
           <span className="pill neutral-pill">{session.fixture ? 'Local rehearsal' : 'Shared pilot team'}</span>
         </div>
+        <ProfileAccount session={session}/>
         <div className="profile-grid">
-          <ProfileAccount session={session}/>
           <div><small>Workspace</small><b>{session.fixture ? 'In-memory rehearsal' : 'Shared AWS workspace'}</b></div>
           <div><small>Claimed (awaiting collection)</small><b>{claimedActive}</b></div>
           <div><small>Bags currently with you</small><b>{collectedCount}</b></div>
@@ -245,6 +245,15 @@ export function Pickups({ session }) {
             history.reduce((sum,t) => sum + t.blankets,0) + ' blankets reported handed off by you.'}</p>
           <b>Safety &amp; responsibility reminder</b>
           <p>Confirm physical bag QR or label ID only at pickup, keep collected bags secure until handoff, and report delays or damage promptly. Never enter private addresses or beneficiary names; no extra personal profile data is stored.</p>
+        </div>
+        <ProfileActivity entries={[...mine,...history].map(task=>({
+          key:task.taskId,title:'Bag '+bagCode(task.bundleId)+' · '+task.destination,
+          detail:task.blankets+' blankets · '+custodyStatusLabel(task),
+          at:task.deliveredAt || task.arrivedAt || task.pickedUpAt || task.claimedAt,
+        }))} loading={busy && 'Loading your pickups…'} empty={stale?'Refresh to see your activity.':'No pickup history yet.'}/>
+        <div className="row wrap-actions">
+          <button onClick={()=>setTab('Tasks')}>Back to tasks</button>
+          <button className="secondary" onClick={()=>setTab('History')}>View handoff history</button>
         </div>
         <AccountControls session={session}/>
       </section>}
@@ -373,7 +382,7 @@ export function Pickups({ session }) {
           <small>Complete chronological record for this volunteer</small>
         </div>
         {!history.length && <p>No handoffs reported yet.</p>}
-        <DateGroups items={history.map(t => ({ ...t, at: t.deliveredAt }))}>{rows => rows.map(t => <article key={t.taskId} id={'bag=' + t.labelCode} className="pickup-card">
+        <DateGroups reveal={Boolean(scanned)} items={history.map(t => ({ ...t, at: t.deliveredAt }))}>{rows => rows.map(t => <article key={t.taskId} id={'bag=' + t.labelCode} className="pickup-card">
           <b>Bag {bagCode(t.bundleId)} · {t.blankets} blankets · {t.destination}</b>
           <Tracker task={t} />
           <small>Collected · {formatIstTimestamp(new Date(t.pickedUpAt))}</small>

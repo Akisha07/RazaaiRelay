@@ -87,9 +87,9 @@ const guides = {
   ],
   approve: [
     'How do I approve a draft mission?',
-    'Open Missions and locate the mission marked Draft.|Verify the destination, physical bag codes, and blanket count.|Choose Approve mission to make unclaimed pickups visible to volunteers.',
-    'Missions खोलें और Draft चिह्नित मिशन खोजें।|गंतव्य, बैग कोड और कंबलों की संख्या जाँचें।|बिना दावे वाले पिकअप स्वयंसेवकों को दिखाने के लिए Approve mission चुनें।',
-    'Missions kholein aur Draft wala mission dekhein.|Destination, bag codes aur blankets ki sankhya check karein.|Volunteers ko available pickups dikhane ke liye Approve mission chunein.',
+    'Open Missions and locate the mission marked Draft.|Choose View details and verify the destination, physical bag codes, and blanket count.|Choose Approve mission to make unclaimed pickups visible to volunteers.',
+    'Missions खोलें और Draft चिह्नित मिशन खोजें।|View details चुनें और गंतव्य, बैग कोड और कंबलों की संख्या जाँचें।|बिना दावे वाले पिकअप स्वयंसेवकों को दिखाने के लिए Approve mission चुनें।',
+    'Missions kholein aur Draft wala mission dekhein.|View details chunein aur destination, bag codes aur blankets ki sankhya check karein.|Volunteers ko available pickups dikhane ke liye Approve mission chunein.',
   ],
   supplies: [
     'What is free vs reserved vs collected inventory?',

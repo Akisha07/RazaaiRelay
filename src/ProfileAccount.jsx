@@ -1,13 +1,20 @@
+import { recentActivity } from './workspaceGuide'
+import { formatIstTimestamp } from './weather'
 import { sessionIdentity, signOut, switchAccount } from './pickupClient'
 
 export function ProfileAccount({ session }) {
   const identity = sessionIdentity(session?.token)
-  return <>
-    <div><small>Account identifier</small><b>{!session ? 'Offline sample' : session.fixture ? 'Local test session' : identity?.account || 'Identifier unavailable'}</b></div>
-    {identity?.name && <div><small>Name</small><b>{identity.name}</b></div>}
-    {identity?.email && <div><small>Account email</small><b>{identity.email}</b></div>}
-    <div><small>Role</small><b>{session?.role ?? 'Coordinator preview'}</b></div>
-  </>
+  const account = identity?.account
+  const readable = account && !/^[0-9a-f-]{32,}$/i.test(account) ? account : null
+  const role = session?.role ?? 'Coordinator preview'
+  return <div className="profile-identity">
+    <span aria-hidden="true">{role[0]}</span>
+    <div><small>{role} · {session?.fixture ? 'Local rehearsal' : session ? 'Signed in' : 'Offline'}</small>
+      <h3>{identity?.name || readable || (session?.fixture ? 'Local test session' : session ? 'Account name unavailable' : 'Offline preview')}</h3>
+      {identity?.name && readable && readable !== identity.name && <p>{readable}</p>}
+      {session && !session.fixture && <p>{identity?.email || 'Email unavailable in this session'}</p>}
+    </div>
+  </div>
 }
 
 export function AccountControls({ session }) {
@@ -16,4 +23,14 @@ export function AccountControls({ session }) {
     <button type="button" className="secondary" onClick={switchAccount}>Switch account</button>
     <button type="button" onClick={signOut}>Sign out</button>
   </div>
+}
+
+export function ProfileActivity({entries,loading,empty}) {
+  const recent = recentActivity(entries)
+  return <section className="profile-activity">
+    <h3>Recent activity</h3>
+    {loading ? <p role="status">{loading}</p> : recent.length ? recent.map(row =>
+      <div key={row.key}><b>{row.title}</b><small>{row.detail}</small>
+        <small>{row.at ? formatIstTimestamp(new Date(row.at)) : 'Time unavailable'}</small></div>) : <p>{empty}</p>}
+  </section>
 }

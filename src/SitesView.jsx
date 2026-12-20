@@ -34,7 +34,7 @@ export function SitesView({
   forecasts,
   weatherStatus,
   now,
-  onOpenSite, onField,
+  onOpenSite, onField, cityId, setCityId, siteScope, setSiteScope,
   onRefreshWeather,
   liveAwsData = null,
   liveAwsRequests = [],
@@ -43,8 +43,6 @@ export function SitesView({
   awsBusy = false,
   onRefreshAws,
 }) {
-  const [cityId, setCityId] = useState('delhi')
-  const [siteScope, setSiteScope] = useState('featured')
   const [hiddenSiteIds, setHiddenSiteIds] = useState(() => loadBrowserHiddenSites())
   const [showWhyOrder, setShowWhyOrder] = useState(false)
   const [coverageModalSiteId, setCoverageModalSiteId] = useState(null)
@@ -88,6 +86,7 @@ export function SitesView({
   })
   const gaps = rows.filter(row => row.unmet > 0)
   const visibleGaps = visibleRows.filter(row => row.unmet > 0)
+  const visibleDemand = visibleGaps.reduce((n, r) => n + r.unmet, 0)
 
   function toggleHiddenSite(siteId) {
     setHiddenSiteIds(prev => {
@@ -205,7 +204,7 @@ export function SitesView({
                 {awsRequestsStatus === 'loading' && 'Loading live requests…'}
                 {awsRequestsStatus === 'ready' && (
                   <>
-                    <b>{visibleGaps.reduce((n, r) => n + r.unmet, 0)}</b> blankets to assign in {!showingAll ? 'featured view' : city.name} ({gaps.reduce((n, r) => n + r.unmet, 0)} across all {rows.length} {city.name} sites)
+                    <b>{visibleDemand}</b> {visibleDemand===1?'blanket':'blankets'} to assign in {!showingAll ? 'featured view' : city.name} ({gaps.reduce((n, r) => n + r.unmet, 0)} across all {rows.length} {city.name} sites)
                     {awsLedger && <> · <b>{awsLedger.free}</b> free blankets across all hubs in this city</>}
                   </>
                 )}

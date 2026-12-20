@@ -210,7 +210,10 @@ test('speech support, final review, permission, stop and close',()=>{
   assert.equal(status,'denied')
   start(0)
   mic.onerror({error:'network'})
-  assert.equal(status,'speechError')
+  assert.equal(status,'offlineVoice')
+  start(1)
+  mic.onerror({error:'no-speech'})
+  assert.equal(status,'silent')
   const last=start(2)
   assert.equal(mic.lang,'hi-IN')
   last.abort()
@@ -222,7 +225,7 @@ test('speech stop exits listening synchronously even when onend never fires and 
   let status = ''
   const transcripts = []
   class HangingMic {
-    start() { instances.push(this) }
+    start() { instances.push(this); this.onstart() }
     stop() { this.stopCalled = true /* Intentionally omit calling onend() to simulate hung browser API */ }
     abort() { throw Error('already ended') }
   }
@@ -265,4 +268,34 @@ test('Priority 3 ambiguous report prompts resolve with localized choices for Coo
   }
   assert.equal(words.copyNote.length, 3)
   assert.match(words.copied[0], /Nothing was sent/)
+})
+
+test('voice waits for browser start and ignores late start and duplicate final callbacks', () => {
+  let mic
+  const states = []
+  const texts = []
+  class Recognition {
+    start() { mic = this }
+    abort() {}
+    stop() {}
+  }
+  const begin = () => listen(Recognition,0,status=>states.push(status),value=>texts.push(value))
+  const first = begin()
+  assert.deepEqual(states,['starting'])
+  first.stop()
+  mic.onstart()
+  assert.equal(states.at(-1),'stopped')
+  begin()
+  mic.onstart()
+  assert.equal(states.at(-1),'listening')
+  const result = {results:[{isFinal:true,0:{transcript:'review only'}}]}
+  mic.onresult(result)
+  mic.onresult(result)
+  mic.onend()
+  assert.deepEqual(texts,['review only'])
+  assert.equal(states.at(-1),'stopped')
+  begin()
+  mic.onerror({error:'audio-capture'})
+  mic.onend()
+  assert.equal(states.at(-1),'noMic')
 })

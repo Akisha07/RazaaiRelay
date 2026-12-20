@@ -7,9 +7,20 @@ export function listen(Recognition, lang, setStatus, transcript) {
   if (!Recognition) return setStatus('unavailable')
   let mic
   let ended = false
+  let timer
+  let received = false
+  function guard(ms, state) {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      if (ended) return
+      finish(received ? 'stopped' : state)
+      try { mic.abort() } catch { /* Browser already stopped. */ }
+    },ms)
+  }
   const finish = state => {
     if (ended) return
     ended = true
+    clearTimeout(timer)
     setStatus(state)
   }
   try {
@@ -17,15 +28,27 @@ export function listen(Recognition, lang, setStatus, transcript) {
     mic.lang = lang === 0 ? 'en-IN' : 'hi-IN'
     mic.continuous = false
     mic.interimResults = false
+    mic.onstart = () => {
+      if (ended) return
+      setStatus('listening')
+      guard(30000, 'silent')
+    }
     mic.onresult = e => {
       if (ended) return
       const result = e?.results?.[e.resultIndex ?? 0]
-      if (result?.isFinal && result[0]?.transcript) transcript(result[0].transcript)
+      if (!received && result?.isFinal && result[0]?.transcript) {
+        received = true
+        transcript(result[0].transcript)
+      }
     }
-    mic.onerror = e => finish(['not-allowed', 'service-not-allowed'].includes(e?.error) ? 'denied' : 'speechError')
-    mic.onend = () => finish('stopped')
+    mic.onerror = e => finish(({
+      'not-allowed':'denied', 'service-not-allowed':'denied', 'no-speech':'silent',
+      'audio-capture':'noMic', network:'offlineVoice',
+    })[e?.error] ?? 'speechError')
+    mic.onend = () => finish(received ? 'stopped' : 'silent')
     mic.onnomatch = () => finish('speechError')
-    setStatus('listening')
+    setStatus('starting')
+    guard(12000, 'notStarted')
     mic.start()
     return {
       stop() {
@@ -41,6 +64,7 @@ export function listen(Recognition, lang, setStatus, transcript) {
       abort() {
         if (ended) return
         ended = true
+        clearTimeout(timer)
         try { mic.abort() } catch { /* Ignore already-ended recognizer. */ }
       },
     }

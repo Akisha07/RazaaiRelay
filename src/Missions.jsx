@@ -12,6 +12,12 @@ const recoveryReasonLabels = {
   OTHER: 'Another problem',
 }
 
+function DetailsLabel({expanded}) {
+  return <><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>
+  </svg> {expanded ? 'Close details' : 'View details'}</>
+}
+
 function recoveryLabel(reason) {
   return recoveryReasonLabels[reason] ?? 'Volunteer release'
 }
@@ -128,7 +134,8 @@ export function Missions({
           ) : (
             <div className="mission-progress-grid">
               {ordered.map(mission => {
-                const deadline = requests.find(r => r.requestId === mission.requestId)?.deliverBy
+                const siteRequest = requests.find(r => r.requestId === mission.requestId)
+                const deadline = siteRequest?.deliverBy
                 const draft = mission.state === 'DRAFT'
                 const cancelled = mission.state === 'CANCELLED'
                 const { claimed, total, pickedUp, delivered = 0 } = mission.progress
@@ -166,10 +173,17 @@ export function Missions({
 
                     <button type="button" className="compact-btn" aria-expanded={expanded}
                       onClick={() => setExpandedMissionId(expanded ? null : mission.missionId)}>
-                      {expanded ? 'Hide mission details' : 'View mission details'}
+                      <DetailsLabel expanded={expanded}/>
                     </button>
                     {expanded && <>
-                      <div className="explain-box">
+                      <div className="explain-box mission-summary">
+                        <b>Mission · {mission.missionId.replace(/^mission-/, '').slice(0,8)}</b>
+                        <p>{mission.destination} · {phase(mission)} · {mission.requirement} blankets targeted</p>
+                        {mission.siteId && siteRequest &&
+                          <p>Current site request · {siteRequest.requestedQuantity} blankets across all missions</p>}
+                        {['created','approved','cancelled'].map(stage => mission[stage+'At'] &&
+                          <small key={stage}>{stage} · {formatIstTimestamp(new Date(mission[stage+'At']))}</small>)}
+                        {!cancelled && <h4>{total} assigned {total===1?'bag':'bags'} · {assignedBlankets} blankets</h4>}
                         {cancelled && <p>All unclaimed bags were released. No pickups remain on this mission.</p>}
                         {mission.tasks.map(task => (
                           <div className="parcel" key={task.taskId}>
@@ -272,9 +286,10 @@ export function Missions({
                   <button
                     type="button"
                     className="secondary compact-btn"
+                    aria-expanded={expanded}
                     onClick={() => setExpandedMissionId(expanded ? null : mission.id)}
                   >
-                    {mission.blankets} blankets ({pickups.length} pickup{pickups.length === 1 ? '' : 's'} · {unclaimed} unclaimed pickup{unclaimed === 1 ? '' : 's'})
+                    <DetailsLabel expanded={expanded}/> · {mission.blankets} blankets ({pickups.length} pickup{pickups.length === 1 ? '' : 's'} · {unclaimed} unclaimed pickup{unclaimed === 1 ? '' : 's'})
                   </button>
                   <button
                     type="button"

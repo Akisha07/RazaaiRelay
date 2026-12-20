@@ -25,11 +25,16 @@ export const words = {
   failed: ['Select and copy your question manually.','सवाल चुनकर खुद कॉपी करें।','Sawaal select karke khud copy karein.'],
   mic: ['Speak a question','बोलकर सवाल लिखें','Bolkar sawaal likhein'],
   stop: ['Stop listening','सुनना रोकें','Sunna rokein'],
+  starting: ['Waiting for the microphone. Check permission or tap Stop.','माइक शुरू होने की प्रतीक्षा है। अनुमति जाँचें या रोकें।','Mic shuru hone ka intezaar hai. Permission dekhein ya rokein.'],
+  notStarted: ['Speech recognition did not start. Check browser permissions or type.','आवाज़ सेवा शुरू नहीं हुई। अनुमति जाँचें या लिखें।','Voice service shuru nahi hui. Permission dekhein ya type karein.'],
   listening: ['Listening… Tap again to stop.','सुन रही हूँ… रोकने के लिए फिर दबाएँ।','Sun rahi hoon… Rokne ke liye phir dabayein.'],
   stopped: ['Stopped. Review the text before asking.','सुनना बंद। पूछने से पहले शब्द जाँचें।','Sunna band. Poochhne se pehle text dekhein.'],
   denied: ['Microphone denied. Type instead.','माइक की अनुमति नहीं मिली। सवाल लिखें।','Mic ki permission nahi mili. Sawaal type karein.'],
   unavailable: ['Speech unavailable here. Type your question.','यहाँ आवाज़ से लिखना उपलब्ध नहीं है। सवाल लिखें।','Yahan mic se likhna available nahi hai. Type karein.'],
   speechError: ['Speech failed. Retry or type.','आवाज़ समझ नहीं आई। फिर बोलें या लिखें।','Awaaz samajh nahi aayi. Phir bolein ya likhein.'],
+  silent: ['No speech detected. Try again or type.','आवाज़ नहीं मिली। फिर बोलें या लिखें।','Awaaz nahi mili. Dobara bolein ya type karein.'],
+  noMic: ['No microphone available. Check your device or type.','माइक्रोफ़ोन उपलब्ध नहीं है। उपकरण जाँचें या लिखें।','Mic nahi mila. Device check karein ya type karein.'],
+  offlineVoice: ['Speech service unreachable. Type instead.','आवाज़ सेवा से संपर्क नहीं हुआ। सवाल लिखें।','Voice service se connection nahi hua. Type karein.'],
   speech: ['Your browser may process audio online. We don’t save recordings.','ब्राउज़र आवाज़ ऑनलाइन भेज सकता है। हम रिकॉर्डिंग नहीं रखते।','Browser audio online bhej sakta hai. Hum recording nahi rakhte. Hinglish ke liye Hindi mic hai.'],
 }
 export const openLabel = (tab, lang) => ['Open ' + tab, tab + ' खोलें', tab + ' kholein'][lang]
